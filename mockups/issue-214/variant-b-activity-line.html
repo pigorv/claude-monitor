@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Issue #214 — Variant B: Active dropdown + “active in range” line</title>
+<style>
+/* ═══ Tokens copied from frontend/src/styles/globals.css (Tier 1 + Tier 2) ═══ */
+:root {
+  --purple-50:#EEEDFE; --purple-100:#CECBF6; --purple-200:#AFA9EC; --purple-400:#7F77DD; --purple-600:#534AB7; --purple-800:#3C3489; --purple-900:#26215C;
+  --teal-50:#E1F5EE; --teal-100:#9FE1CB; --teal-200:#5DCAA5; --teal-400:#1D9E75; --teal-600:#0F6E56; --teal-800:#085041; --teal-900:#04342C;
+  --amber-50:#FAEEDA; --amber-100:#FAC775; --amber-200:#EF9F27; --amber-400:#BA7517; --amber-600:#854F0B; --amber-800:#633806; --amber-900:#412402;
+  --red-50:#FCEBEB; --red-100:#F7C1C1; --red-200:#F09595; --red-400:#E24B4A; --red-600:#A32D2D; --red-800:#791F1F; --red-900:#501313;
+  --gray-50:#F1EFE8; --gray-100:#D3D1C7; --gray-200:#B4B2A9; --gray-400:#888780; --gray-600:#5F5E5A; --gray-800:#444441; --gray-900:#2C2C2A;
+  --blue-50:#E6F1FB; --blue-600:#1E5B9E; --blue-800:#0C447C;
+  --green-50:#EAF3DE; --green-600:#3B6D11; --green-800:#27500A;
+  --color-text-primary:#1c1917; --color-text-secondary:#6b6560; --color-text-tertiary:#7d7872; --color-text-inverse:#fffffe;
+  --color-background-primary:#fffffe; --color-background-secondary:#f7f5f2; --color-background-tertiary:#f3f0ec; --color-background-hover:#f2eeea; --color-background-active:#f0edfa;
+  --color-border-primary:#e8e4df; --color-border-secondary:#d6d1ca; --color-border-accent:var(--purple-200);
+  --color-accent:var(--purple-600); --color-accent-tint:color-mix(in srgb, var(--purple-600) 12%, transparent);
+  --color-interactive-selected-bg:var(--purple-50); --color-interactive-selected-border:var(--purple-200); --color-interactive-selected-text:var(--purple-800);
+  --color-status-completed:var(--teal-400); --color-status-completed-bg:var(--teal-50); --color-status-completed-text:var(--teal-800);
+  --color-status-warning-bg:var(--amber-50); --color-status-warning-text:var(--amber-800);
+  --color-status-danger-bg:var(--red-50); --color-status-danger-text:var(--red-600);
+  --color-tool-read-text:var(--blue-800); --color-tool-write-text:var(--green-800);
+  --color-ctx-safe-bg:var(--teal-50); --color-ctx-safe-text:var(--teal-800);
+  --color-ctx-warn-bg:var(--amber-50); --color-ctx-warn-text:var(--amber-800);
+  --color-ctx-danger-bg:var(--red-50); --color-ctx-danger-text:var(--red-600);
+  --color-model-fable-bg:var(--amber-50); --color-model-fable-text:var(--amber-800); --color-model-fable-border:var(--amber-200);
+  --health-amber:#f0a000;
+  --shadow-sm:0 1px 2px rgba(28,25,23,0.04); --shadow:0 1px 3px rgba(28,25,23,0.06),0 1px 2px rgba(28,25,23,0.04); --shadow-md:0 4px 12px rgba(28,25,23,0.08);
+  --radius-sm:4px; --radius-md:8px; --radius-lg:12px; --radius-pill:99px;
+  --font-mono:"IBM Plex Mono", monospace; --font-sans:"Instrument Sans", sans-serif;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --color-text-primary:var(--gray-50); --color-text-secondary:var(--gray-200); --color-text-tertiary:var(--gray-400); --color-text-inverse:var(--gray-900);
+  --color-background-primary:var(--gray-900); --color-background-secondary:var(--gray-800); --color-background-tertiary:#3A3A37; --color-background-hover:#34332F; --color-background-active:var(--purple-900);
+  --color-border-primary:#3A3A37; --color-border-secondary:#4A4945; --color-border-accent:var(--purple-600);
+  --color-accent:var(--purple-200); --color-accent-tint:color-mix(in srgb, var(--purple-200) 12%, transparent);
+  --color-interactive-selected-bg:var(--purple-800); --color-interactive-selected-border:var(--purple-600); --color-interactive-selected-text:var(--purple-50);
+  --color-status-completed:var(--teal-200); --color-status-completed-bg:var(--teal-800); --color-status-completed-text:var(--teal-50);
+  --color-status-warning-bg:var(--amber-800); --color-status-warning-text:var(--amber-50);
+  --color-status-danger-bg:var(--red-800); --color-status-danger-text:var(--red-100);
+  --color-ctx-safe-bg:var(--teal-800); --color-ctx-safe-text:var(--teal-50);
+  --color-ctx-warn-bg:var(--amber-800); --color-ctx-warn-text:var(--amber-50);
+  --color-ctx-danger-bg:var(--red-800); --color-ctx-danger-text:var(--red-100);
+  --color-model-fable-bg:var(--amber-800); --color-model-fable-text:var(--amber-50); --color-model-fable-border:var(--amber-600);
+  color-scheme: dark;
+}
+* { box-sizing:border-box; margin:0; padding:0; }
+body { background:var(--color-background-secondary); color:var(--color-text-primary); font-family:var(--font-sans); font-size:13px; line-height:1.55; -webkit-font-smoothing:antialiased; }
+nav { display:flex; align-items:center; gap:16px; padding:12px 32px; background:var(--color-background-primary); border-bottom:1px solid var(--color-border-primary); box-shadow:var(--shadow-sm); }
+nav .brand { font-weight:700; font-size:16px; letter-spacing:-0.03em; }
+nav .brand-accent { font-weight:400; color:var(--color-accent); }
+nav .nav-links { display:flex; gap:2px; margin-left:auto; }
+nav .nav-links span { padding:7px 16px; border-radius:var(--radius-md); color:var(--color-text-secondary); font-size:13px; font-weight:500; }
+nav .nav-links span.active { background:var(--color-interactive-selected-bg); color:var(--color-interactive-selected-text); font-weight:600; }
+.page { max-width:1160px; margin:0 auto; padding:32px; }
+.page h1 { font-size:22px; font-weight:700; letter-spacing:-0.04em; margin-bottom:4px; }
+.page-sub { font-size:13px; color:var(--color-text-secondary); margin-bottom:20px; }
+.exploration-banner { background:var(--color-interactive-selected-bg); border:1px solid var(--color-interactive-selected-border); color:var(--color-interactive-selected-text); border-radius:var(--radius-md); padding:10px 14px; font-size:12px; margin-bottom:24px; }
+.exploration-banner b { font-weight:700; }
+.shape-tag { display:inline-block; font-family:var(--font-mono); font-size:10px; font-weight:500; color:var(--color-text-tertiary); background:var(--color-background-primary); border:1px dashed var(--color-border-secondary); border-radius:var(--radius-sm); padding:2px 8px; margin:28px 0 10px; }
+.shape-tag.first { margin-top:0; }
+
+/* ═══ Filter bar (mirrors filter-bar.css) ═══ */
+.filter-bar { display:flex; align-items:center; gap:8px; margin-bottom:16px; flex-wrap:wrap; }
+.filter-bar-search { flex:1 1 200px; min-width:160px; position:relative; }
+.search-input { width:100%; background:var(--color-background-primary); border:1px solid var(--color-border-primary); border-radius:var(--radius-md); padding:9px 36px 9px 16px; font-size:13px; color:var(--color-text-primary); font-family:var(--font-sans); box-shadow:var(--shadow-sm); outline:none; }
+.search-input::placeholder { color:var(--color-text-tertiary); }
+.search-kbd { position:absolute; right:8px; top:50%; transform:translateY(-50%); font-size:11px; font-family:var(--font-mono); font-weight:600; color:var(--color-text-tertiary); background:var(--color-background-tertiary); border:1px solid var(--color-border-primary); border-radius:var(--radius-sm); padding:2px 5px; line-height:1.4; }
+.dd-root { position:relative; flex-shrink:0; }
+.dd-trigger { display:inline-flex; align-items:center; gap:6px; height:36px; padding:0 10px 0 12px; border:1px solid var(--color-border-primary); border-radius:var(--radius-md); background:var(--color-background-primary); color:var(--color-text-secondary); font-size:12px; font-weight:500; font-family:var(--font-sans); box-shadow:var(--shadow-sm); white-space:nowrap; }
+.dd-root.dd-open .dd-trigger { border-color:var(--color-accent); color:var(--color-accent); }
+.dd-caret { font-size:9px; opacity:0.6; margin-left:2px; }
+.dd-swatch { width:8px; height:8px; border-radius:50%; flex-shrink:0; display:inline-block; }
+.dd-popover { position:absolute; top:calc(100% + 4px); left:0; min-width:160px; background:var(--color-background-primary); border:1px solid var(--color-border-primary); border-radius:var(--radius-md); box-shadow:var(--shadow-md); z-index:100; padding:4px; }
+.dd-popover.static { position:static; box-shadow:var(--shadow-md); }
+.dd-option { display:flex; align-items:center; gap:8px; padding:7px 10px; border-radius:var(--radius-sm); font-size:12px; color:var(--color-text-secondary); }
+.dd-option.hover { background:var(--color-background-hover); color:var(--color-text-primary); }
+.dd-option.dd-option-selected { background:var(--color-interactive-selected-bg); color:var(--color-interactive-selected-text); font-weight:600; }
+.dd-trailing { margin-left:auto; font-size:11px; font-family:var(--font-mono); font-weight:600; color:var(--color-text-tertiary); padding-left:12px; }
+.dd-option-selected .dd-trailing { color:inherit; opacity:0.7; }
+.filter-bar-count { font-size:11px; font-weight:600; font-family:var(--font-mono); color:var(--color-text-tertiary); padding:4px 8px; border-radius:var(--radius-pill); background:var(--color-background-tertiary); border:1px solid var(--color-border-primary); margin-left:auto; white-space:nowrap; }
+.reset-filters { display:inline-flex; align-items:center; gap:5px; font-size:11px; font-weight:600; color:var(--color-status-warning-text); background:color-mix(in srgb, var(--color-status-warning-text) 12%, transparent); border:1px solid color-mix(in srgb, var(--color-status-warning-text) 45%, transparent); border-radius:var(--radius-pill); padding:4px 10px 4px 8px; font-family:var(--font-sans); }
+.reset-x { font-size:14px; line-height:1; font-weight:700; }
+
+/* ═══ NEW — Active-range dropdown ═══ */
+.dd-trigger .dd-prefix { color:var(--color-text-tertiary); font-weight:500; }
+.dd-trigger .cal { width:13px; height:13px; flex-shrink:0; opacity:0.75; }
+.dd-root.dd-range-set .dd-trigger { border-color:var(--color-interactive-selected-border); background:var(--color-interactive-selected-bg); color:var(--color-interactive-selected-text); font-weight:600; }
+.dd-root.dd-range-set .dd-trigger .dd-prefix { color:inherit; opacity:0.7; }
+.dd-popover.range { min-width:252px; }
+.dd-divider { height:1px; background:var(--color-border-primary); margin:4px 2px; }
+.range-custom { padding:8px 10px 10px; display:flex; flex-direction:column; gap:8px; }
+.range-fields { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.range-field { display:flex; flex-direction:column; gap:3px; }
+.range-field label { font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:0.07em; color:var(--color-text-tertiary); }
+.range-field input { font-family:var(--font-mono); font-size:12px; padding:6px 8px; border:1px solid var(--color-border-primary); border-radius:var(--radius-sm); background:var(--color-background-secondary); color:var(--color-text-primary); outline:none; width:100%; }
+.range-field input.focus { border-color:var(--color-accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--color-accent) 8%, transparent); }
+.range-field input.invalid { border-color:var(--color-status-danger-text); }
+.range-hint { font-size:11px; color:var(--color-text-tertiary); }
+.range-hint.err { color:var(--color-status-danger-text); }
+.range-actions { display:flex; justify-content:flex-end; gap:6px; }
+.btn { font-family:var(--font-sans); font-size:12px; font-weight:600; padding:5px 12px; border-radius:var(--radius-sm); border:1px solid var(--color-border-primary); background:var(--color-background-primary); color:var(--color-text-secondary); }
+.btn.primary { background:var(--color-accent); border-color:var(--color-accent); color:var(--color-text-inverse); }
+.btn.primary[disabled] { opacity:0.4; }
+
+/* ═══ Session list (mirrors session-list.css) ═══ */
+.session-list { background:var(--color-background-primary); border:1px solid var(--color-border-primary); border-radius:var(--radius-lg); overflow:clip; box-shadow:var(--shadow-sm); }
+.date-group { display:flex; align-items:center; justify-content:space-between; padding:8px 18px; background:var(--color-background-tertiary); border-bottom:1px solid var(--color-border-primary); font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:0.1em; color:var(--color-text-tertiary); }
+.dg-count { font-family:var(--font-mono); }
+.srow { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:28px; align-items:start; padding:12px 18px; border-bottom:1px solid var(--color-border-primary); }
+.srow.hover { background:var(--color-background-hover); }
+.srow-main { min-width:0; display:flex; flex-direction:column; gap:3px; }
+.srow-l1 { display:flex; align-items:center; gap:8px; }
+.proj-dot { width:7px; height:7px; border-radius:50%; flex-shrink:0; }
+.srow-proj { font-size:11px; font-weight:500; color:var(--color-text-tertiary); }
+.srow-title { display:flex; align-items:center; gap:8px; min-width:0; }
+.srow-title-text { font-size:14px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.srow-sub { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--color-text-tertiary); white-space:nowrap; overflow:hidden; }
+.tel-sep { opacity:0.4; }
+.command-pill { font-family:var(--font-mono); font-size:11px; font-weight:600; padding:2px 10px; border-radius:var(--radius-sm); background:var(--color-interactive-selected-bg); color:var(--color-interactive-selected-text); white-space:nowrap; flex-shrink:0; }
+.skill-badge { font-size:10px; font-weight:500; padding:2px 10px; border-radius:var(--radius-sm); background:var(--color-interactive-selected-bg); color:var(--color-interactive-selected-text); border:1px solid var(--color-interactive-selected-border); font-family:var(--font-mono); flex-shrink:0; }
+.active-dot { width:7px; height:7px; border-radius:50%; background:var(--color-status-completed); display:inline-block; }
+.srow-rail { display:flex; flex-direction:column; align-items:flex-end; gap:4px; text-align:right; font-family:var(--font-mono); font-size:11px; color:var(--color-text-tertiary); white-space:nowrap; }
+.srow.hover .srow-rail { color:var(--color-text-secondary); }
+.rail-arrow { opacity:0.45; margin:0 2px; }
+.rail-usd { color:var(--color-text-secondary); font-weight:600; }
+.rail-tel { display:flex; align-items:center; gap:6px; }
+.model-pill { font-size:10px; padding:4px 12px; border-radius:var(--radius-md); font-weight:600; letter-spacing:0.02em; display:inline-flex; align-items:center; gap:4px; font-family:var(--font-mono); }
+.pill-ver { font-weight:500; margin-left:4px; }
+.model-pill.opus { background:var(--color-interactive-selected-bg); color:var(--color-interactive-selected-text); border:1px solid var(--color-interactive-selected-border); }
+.model-pill.sonnet { background:var(--color-interactive-selected-bg); color:var(--color-accent); border:1px solid var(--color-border-accent); }
+.model-pill.fable { background:var(--color-model-fable-bg); color:var(--color-model-fable-text); border:1px solid var(--color-model-fable-border); }
+.ctx-pct { font-size:11px; padding:2px 7px; border-radius:var(--radius-sm); font-weight:600; }
+.ctx-pct.safe { background:var(--color-ctx-safe-bg); color:var(--color-ctx-safe-text); }
+.ctx-pct.warn { background:var(--color-ctx-warn-bg); color:var(--color-ctx-warn-text); }
+.ctx-pct.danger { background:var(--color-ctx-danger-bg); color:var(--color-ctx-danger-text); }
+.infinite-sentinel { display:flex; align-items:center; justify-content:center; padding:16px; background:var(--color-background-tertiary); font-size:12px; color:var(--color-text-tertiary); min-height:44px; }
+
+/* ═══ Empty state ═══ */
+.empty-range { padding:40px 18px; text-align:center; display:flex; flex-direction:column; align-items:center; gap:8px; }
+.empty-range .t { font-size:14px; font-weight:600; }
+.empty-range .s { font-size:12px; color:var(--color-text-tertiary); max-width:440px; }
+.empty-range .acts { display:flex; gap:6px; margin-top:6px; }
+
+.specimens { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:16px; align-items:start; }
+.spec-cap { font-size:11px; color:var(--color-text-tertiary); margin-bottom:6px; }
+.spec-cap b { color:var(--color-text-secondary); font-weight:600; }
+.annot { font-size:11px; color:var(--color-text-tertiary); margin:8px 2px 0; }
+.annot code { font-family:var(--font-mono); font-size:10.5px; color:var(--color-text-secondary); }
+
+@media (max-width:900px) {
+  nav { padding:12px 16px; }
+  .page { padding:20px 16px; }
+  .filter-bar-search { flex:1 1 100%; }
+  .specimens { grid-template-columns:1fr; }
+  .srow { grid-template-columns:1fr; gap:8px; }
+  .srow-rail { align-items:flex-start; text-align:left; }
+}
+
+/* ═══ Variant B — activity line (parallels .srow-match) ═══ */
+.srow-activity { display:flex; align-items:baseline; gap:8px; min-width:0; font-size:12px; margin-top:1px; }
+.activity-chip { flex-shrink:0; font-family:var(--font-mono); font-size:10px; font-weight:500; padding:1px 8px; border-radius:var(--radius-sm); background:var(--color-accent-tint); color:var(--color-accent); border:1px solid var(--color-border-accent); white-space:nowrap; }
+.activity-text { color:var(--color-text-tertiary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.activity-text b { color:var(--color-text-secondary); font-weight:600; font-family:var(--font-mono); font-size:11px; }
+</style></head>
+<body>
+<nav><span class="brand">claude<span class="brand-accent">-monitor</span></span><div class="nav-links"><span class="active">Sessions</span><span>Settings</span></div></nav>
+<div class="page">
+  <div class="exploration-banner"><b>Automated design exploration · issue #214 · Variant B: Active dropdown + “active in range” line.</b> Same <b>Active</b> dropdown. The rail is left as is. With a range set, each row gets a 4th line in the left column, styled like the existing search-hit line (<code>.srow-match</code>): an <b>active in range</b> chip plus the last event time and, for resumed sessions, <b>why</b> it matched. It is more explicit, but each row is about 20px taller.</div>
+  <h1>Sessions</h1>
+  <div class="page-sub">Monitoring 1,284 sessions across 14 projects</div>
+
+  <span class="shape-tag first">① Range active: “Yesterday” (Mon Dec 14, 2026) · URL <code>#/?active=yesterday</code></span>
+  <div class="filter-bar">
+  <div class="filter-bar-search"><input class="search-input" placeholder="Search sessions…" value=""><kbd class="search-kbd">/</kbd></div>
+  <div class="dd-root"><button class="dd-trigger">All projects<span class="dd-caret">▼</span></button></div>
+  <div class="dd-root"><button class="dd-trigger">All models<span class="dd-caret">▼</span></button></div>
+  <div class="dd-root dd-range-set"><button class="dd-trigger"><svg class="cal" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3"/></svg><span class="dd-prefix">Active</span> Yesterday<span class="dd-caret">▼</span></button></div>
+  <div class="dd-root"><button class="dd-trigger">↓ Latest<span class="dd-caret">▼</span></button></div>
+  <span class="filter-bar-count">4</span>
+  <button class="reset-filters"><span class="reset-x">×</span> Clear filters</button>
+</div>
+  <div class="session-list"><div class="date-group"><span>YESTERDAY</span><span class="dg-count">2</span></div><div class="srow hover">
+  <div class="srow-main">
+    <div class="srow-l1"><span class="proj-dot" style="background:var(--color-accent)"></span><span class="srow-proj">claude-monitor</span></div>
+    <div class="srow-title"><span class="command-pill">/cm-flow</span><span class="srow-title-text">214 — date-of-activity filter</span></div>
+    <div class="srow-sub"><span>42 turns <span class="tel-sep">·</span> 3 sub-agents <span class="tel-sep">·</span> 186 tools</span></div>
+    <div class="srow-activity"><span class="activity-chip">active in range</span><span class="activity-text">last event <b>yesterday 18:51</b></span></div>
+  </div>
+  <div class="srow-rail">
+    <div class="rail-time">yesterday 14:02 <span class="rail-arrow">→</span> 18:51</div>
+    <div class="rail-model"><span class="model-pill opus">Opus<span class="pill-ver">5.5</span></span></div>
+    <div class="rail-cost">4h 49m · <span class="rail-usd">$6.84</span></div>
+    <div class="rail-tel"><span class="ctx-pct danger">71% ctx</span><span class="tel-sep">·</span><span>1.9M↑ 214k↓</span><span class="tel-sep">·</span><span>88% ⚡</span></div>
+  </div>
+</div><div class="srow">
+  <div class="srow-main">
+    <div class="srow-l1"><span class="proj-dot" style="background:var(--color-status-completed)"></span><span class="srow-proj">api-gateway</span></div>
+    <div class="srow-title"><span class="srow-title-text">Rate-limit middleware returns 500 on burst</span></div>
+    <div class="srow-sub"><span>17 turns <span class="tel-sep">·</span> 64 tools</span></div>
+    <div class="srow-activity"><span class="activity-chip">active in range</span><span class="activity-text">last event <b>yesterday 10:02</b></span></div>
+  </div>
+  <div class="srow-rail">
+    <div class="rail-time">yesterday 09:15 <span class="rail-arrow">→</span> 10:02</div>
+    <div class="rail-model"><span class="model-pill sonnet">Sonnet<span class="pill-ver">5.5</span></span></div>
+    <div class="rail-cost">47m · <span class="rail-usd">$0.91</span></div>
+    <div class="rail-tel"><span class="ctx-pct safe">38% ctx</span><span class="tel-sep">·</span><span>412k↑ 38k↓</span><span class="tel-sep">·</span><span>91% ⚡</span></div>
+  </div>
+</div><div class="date-group"><span>THIS WEEK</span><span class="dg-count">1</span></div><div class="srow">
+  <div class="srow-main">
+    <div class="srow-l1"><span class="proj-dot" style="background:var(--color-tool-read-text)"></span><span class="srow-proj">infra-terraform</span></div>
+    <div class="srow-title"><span class="skill-badge">cm-triage</span><span class="srow-title-text">Migrate state backend to S3 + DynamoDB lock</span></div>
+    <div class="srow-sub"><span>29 turns <span class="tel-sep">·</span> 1 sub-agent <span class="tel-sep">·</span> 112 tools <span class="tel-sep">·</span> 1× compacted</span></div>
+    <div class="srow-activity"><span class="activity-chip">active in range</span><span class="activity-text">last event <b>yesterday 16:40</b> <span class="tel-sep">·</span> <span>started Dec 11, resumed in range</span></span></div>
+  </div>
+  <div class="srow-rail">
+    <div class="rail-time">3d ago 11:40 <span class="rail-arrow">→</span> 16:40</div>
+    <div class="rail-model"><span class="model-pill fable">Fable<span class="pill-ver">5.2</span></span></div>
+    <div class="rail-cost">3d 5h · <span class="rail-usd">$11.20</span></div>
+    <div class="rail-tel"><span class="ctx-pct warn">58% ctx</span><span class="tel-sep">·</span><span>2.6M↑ 301k↓</span><span class="tel-sep">·</span><span>84% ⚡</span></div>
+  </div>
+</div><div class="date-group"><span>2026-12-06</span><span class="dg-count">1</span></div><div class="srow">
+  <div class="srow-main">
+    <div class="srow-l1"><span class="proj-dot" style="background:var(--color-accent)"></span><span class="srow-proj">claude-monitor</span></div>
+    <div class="srow-title"><span class="srow-title-text">Investigate WAL checkpoint stalls during reimport</span></div>
+    <div class="srow-sub"><span>61 turns <span class="tel-sep">·</span> 4 sub-agents <span class="tel-sep">·</span> 240 tools <span class="tel-sep">·</span> 2× compacted</span></div>
+    <div class="srow-activity"><span class="activity-chip">active in range</span><span class="activity-text">last event <b>yesterday 21:07</b> <span class="tel-sep">·</span> <span>started Dec 6, resumed in range</span></span></div>
+  </div>
+  <div class="srow-rail">
+    <div class="rail-time">8d ago 20:12 <span class="rail-arrow">→</span> 21:07</div>
+    <div class="rail-model"><span class="model-pill opus">Opus<span class="pill-ver">5.5</span></span></div>
+    <div class="rail-cost">7d 0h · <span class="rail-usd">$14.37</span></div>
+    <div class="rail-tel"><span class="ctx-pct danger">82% ctx</span><span class="tel-sep">·</span><span>3.8M↑ 402k↓</span><span class="tel-sep">·</span><span>79% ⚡</span></div>
+  </div>
+</div><div class="infinite-sentinel">All 4 sessions loaded</div></div>
+  <p class="annot">The rows still group under their <b>start-date</b> header, as the issue asks. The two lower rows started Dec 11 and Dec 6 but matched because they have events on Dec 13. A Dec 6 to Dec 21 session with no Dec 13 events would <b>not</b> appear.</p>
+
+  <span class="shape-tag">② Control states</span>
+  <div class="specimens">
+    <div><div class="spec-cap"><b>Presets</b>: trailing mono hint shows the resolved local dates</div><div class="dd-popover range static"><div class="dd-option">Any time<span class="dd-trailing"></span></div><div class="dd-option">Today<span class="dd-trailing">Dec 14</span></div><div class="dd-option dd-option-selected">Yesterday<span class="dd-trailing">Dec 13</span></div><div class="dd-option hover">Last 7 days<span class="dd-trailing">Dec 8 – 14</span></div><div class="dd-option">Last 30 days<span class="dd-trailing">Nov 15 – Dec 14</span></div><div class="dd-divider"></div><div class="dd-option">Custom range…<span class="dd-trailing">▾</span></div></div></div>
+    <div><div class="spec-cap"><b>Custom range</b>: native <code>&lt;input type=date&gt;</code>, no new dependency</div><div class="dd-popover range static"><div class="dd-option">Any time<span class="dd-trailing"></span></div><div class="dd-option">Today<span class="dd-trailing">Dec 14</span></div><div class="dd-option">Yesterday<span class="dd-trailing">Dec 13</span></div><div class="dd-option">Last 7 days<span class="dd-trailing">Dec 8 – 14</span></div><div class="dd-option">Last 30 days<span class="dd-trailing">Nov 15 – Dec 14</span></div><div class="dd-divider"></div><div class="dd-option dd-option-selected">Custom range…<span class="dd-trailing">▴</span></div><div class="range-custom">
+  <div class="range-fields">
+    <div class="range-field"><label>From</label><input type="date" value="2026-11-01" class="focus"></div>
+    <div class="range-field"><label>To</label><input type="date" value="2026-11-07" class=""></div>
+  </div>
+  <div class="range-hint">Local days, both ends inclusive.</div>
+  <div class="range-actions"><button class="btn">Cancel</button><button class="btn primary">Apply</button></div>
+</div></div></div>
+    <div><div class="spec-cap"><b>Invalid custom range</b>: Apply disabled, inline error</div><div class="dd-popover range static"><div class="dd-option">Any time<span class="dd-trailing"></span></div><div class="dd-option">Today<span class="dd-trailing">Dec 14</span></div><div class="dd-option">Yesterday<span class="dd-trailing">Dec 13</span></div><div class="dd-option">Last 7 days<span class="dd-trailing">Dec 8 – 14</span></div><div class="dd-option">Last 30 days<span class="dd-trailing">Nov 15 – Dec 14</span></div><div class="dd-divider"></div><div class="dd-option dd-option-selected">Custom range…<span class="dd-trailing">▴</span></div><div class="range-custom">
+  <div class="range-fields">
+    <div class="range-field"><label>From</label><input type="date" value="2026-11-07" class=""></div>
+    <div class="range-field"><label>To</label><input type="date" value="2026-11-01" class="invalid"></div>
+  </div>
+  <div class="range-hint err">“To” is before “From”.</div>
+  <div class="range-actions"><button class="btn">Cancel</button><button class="btn primary" disabled>Apply</button></div>
+</div></div></div>
+  </div>
+  <p class="annot">Trigger states: default <span class="dd-root" style="display:inline-block;vertical-align:middle"><button class="dd-trigger"><svg class="cal" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3"/></svg><span class="dd-prefix">Active</span> Any time<span class="dd-caret">▼</span></button></span> → set <span class="dd-root dd-range-set" style="display:inline-block;vertical-align:middle"><button class="dd-trigger"><svg class="cal" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3"/></svg><span class="dd-prefix">Active</span> Nov 1 – Nov 7<span class="dd-caret">▼</span></button></span>. A custom range is stored as absolute dates (<code>active=2026-11-01..2026-11-07</code>). Presets are stored as relative tokens (<code>today|yesterday|7d|30d</code>).</p>
+
+  <span class="shape-tag">③ Range + search, no matches</span>
+  <div class="filter-bar">
+  <div class="filter-bar-search"><input class="search-input" placeholder="Search sessions…" value="checkpoint"><kbd class="search-kbd">/</kbd></div>
+  <div class="dd-root"><button class="dd-trigger">All projects<span class="dd-caret">▼</span></button></div>
+  <div class="dd-root"><button class="dd-trigger">All models<span class="dd-caret">▼</span></button></div>
+  <div class="dd-root dd-range-set"><button class="dd-trigger"><svg class="cal" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3"/></svg><span class="dd-prefix">Active</span> Today<span class="dd-caret">▼</span></button></div>
+  <div class="dd-root"><button class="dd-trigger">↓ Latest<span class="dd-caret">▼</span></button></div>
+  <span class="filter-bar-count">0</span>
+  <button class="reset-filters"><span class="reset-x">×</span> Clear filters</button>
+</div>
+  <div class="session-list"><div class="empty-range">
+    <div class="t">No sessions active today match “checkpoint”</div>
+    <div class="s">2 sessions match this search outside the range. The most recent was last active yesterday 21:07.</div>
+    <div class="acts"><button class="btn">Widen to Last 7 days</button><button class="btn">Any time</button></div>
+  </div></div>
+
+  <span class="shape-tag">④ Dropdown open over the list</span>
+  <div class="filter-bar">
+  <div class="filter-bar-search"><input class="search-input" placeholder="Search sessions…" value=""><kbd class="search-kbd">/</kbd></div>
+  <div class="dd-root"><button class="dd-trigger">All projects<span class="dd-caret">▼</span></button></div>
+  <div class="dd-root"><button class="dd-trigger">All models<span class="dd-caret">▼</span></button></div>
+  <div class="dd-root dd-range-set dd-open"><button class="dd-trigger"><svg class="cal" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3"/></svg><span class="dd-prefix">Active</span> Yesterday<span class="dd-caret">▼</span></button><div class="dd-popover range"><div class="dd-option">Any time<span class="dd-trailing"></span></div><div class="dd-option">Today<span class="dd-trailing">Dec 14</span></div><div class="dd-option dd-option-selected">Yesterday<span class="dd-trailing">Dec 13</span></div><div class="dd-option hover">Last 7 days<span class="dd-trailing">Dec 8 – 14</span></div><div class="dd-option">Last 30 days<span class="dd-trailing">Nov 15 – Dec 14</span></div><div class="dd-divider"></div><div class="dd-option">Custom range…<span class="dd-trailing">▾</span></div></div></div>
+  <div class="dd-root"><button class="dd-trigger">↓ Latest<span class="dd-caret">▼</span></button></div>
+  <span class="filter-bar-count">4</span>
+  <button class="reset-filters"><span class="reset-x">×</span> Clear filters</button>
+</div>
+  <div style="height:250px"></div>
+</div>
+</body></html>
