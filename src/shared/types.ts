@@ -253,6 +253,9 @@ export interface SessionSummary {
   /** Present only when the active search matched this session's message
    * content rather than (or in addition to) its metadata. */
   message_match?: MessageMatch;
+  /** Present only when an active-range filter is set: the latest event
+   * timestamp inside the range. */
+  last_active_in_range?: string;
 }
 
 export interface SessionListResponse {

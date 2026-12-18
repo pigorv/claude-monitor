@@ -788,3 +788,138 @@ describe('transcript_exists in session detail', () => {
     }
   });
 });
+
+// ── active_from / active_to (activity range) ─────────────────────────
+
+describe('GET /api/sessions: active_from / active_to', () => {
+  let tmpDir: string;
+  let app: ReturnType<typeof createApp>;
+  const FROM = '2026-12-14T00:00:00.000Z';
+  const TO = '2026-12-15T00:00:00.000Z';
+  const range = `active_from=${encodeURIComponent(FROM)}&active_to=${encodeURIComponent(TO)}`;
+
+  beforeAll(() => {
+    tmpDir = mkdtempSync(join(tmpdir(), 'active-range-'));
+    const db = getDb(join(tmpDir, 'test.sqlite'));
+    const insertSession = db.prepare(`
+      INSERT INTO sessions (
+        id, project_path, project_name, status, started_at, ended_at, summary,
+        total_input_tokens, total_output_tokens, total_cache_read_tokens,
+        total_cache_write_tokens, compaction_count, tool_call_count, subagent_count
+      ) VALUES (?, ?, ?, 'completed', ?, ?, ?, 0, 0, 0, 0, 0, 0, 0)
+    `);
+    const insertEvent = db.prepare(
+      'INSERT INTO events (session_id, event_type, event_source, timestamp, sequence_num, input_data) VALUES (?,?,?,?,?,?)',
+    );
+
+    // In range on the 14th, plus one event after the range.
+    insertSession.run('ar-in', '/p/alpha', 'alpha', '2026-12-13T22:00:00.000Z', '2026-12-15T02:00:00.000Z', 'refactor parser');
+    insertEvent.run('ar-in', 'tool_call_start', 'transcript_import', '2026-12-14T05:00:00.000Z', 1, null);
+    insertEvent.run('ar-in', 'tool_call_start', 'transcript_import', '2026-12-14T20:30:00.000Z', 2, null);
+    insertEvent.run('ar-in', 'tool_call_start', 'transcript_import', '2026-12-15T01:00:00.000Z', 3, null);
+
+    // Start→end span covers the range, but no event falls inside it.
+    insertSession.run('ar-span', '/p/alpha', 'alpha', '2026-12-13T10:00:00.000Z', '2026-12-16T10:00:00.000Z', 'refactor parser');
+    insertEvent.run('ar-span', 'tool_call_start', 'transcript_import', '2026-12-13T10:05:00.000Z', 1, null);
+    insertEvent.run('ar-span', 'tool_call_start', 'transcript_import', '2026-12-16T09:55:00.000Z', 2, null);
+
+    // Only event sits exactly on active_to — excluded by the half-open bound.
+    insertSession.run('ar-edge', '/p/alpha', 'alpha', '2026-12-14T23:00:00.000Z', '2026-12-15T00:10:00.000Z', 'refactor parser');
+    insertEvent.run('ar-edge', 'tool_call_start', 'transcript_import', TO, 1, null);
+
+    // In range, same project, but neither metadata nor content matches the query.
+    insertSession.run('ar-noq', '/p/alpha', 'alpha', '2026-12-14T08:00:00.000Z', '2026-12-14T09:00:00.000Z', 'unrelated work');
+    insertEvent.run('ar-noq', 'tool_call_start', 'transcript_import', '2026-12-14T08:10:00.000Z', 1, null);
+
+    // In range, matches the query only via message content (FTS path).
+    insertSession.run('ar-content', '/p/alpha', 'alpha', '2026-12-14T11:00:00.000Z', '2026-12-14T12:00:00.000Z', 'misc');
+    insertEvent.run('ar-content', 'user_message', 'transcript_import', '2026-12-14T11:05:00.000Z', 1, JSON.stringify({ text: 'please refactor the loader' }));
+
+    // In range and matches the query, but in another project.
+    insertSession.run('ar-beta', '/p/beta', 'beta', '2026-12-14T13:00:00.000Z', '2026-12-14T14:00:00.000Z', 'refactor parser');
+    insertEvent.run('ar-beta', 'tool_call_start', 'transcript_import', '2026-12-14T13:10:00.000Z', 1, null);
+
+    // Entirely outside the range.
+    insertSession.run('ar-old', '/p/alpha', 'alpha', '2026-12-01T10:00:00.000Z', '2026-12-01T11:00:00.000Z', 'refactor parser');
+    insertEvent.run('ar-old', 'tool_call_start', 'transcript_import', '2026-12-01T10:10:00.000Z', 1, null);
+
+    app = createApp();
+  });
+
+  afterAll(() => {
+    closeDb();
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('returns only sessions with an in-range event, each with last_active_in_range', async () => {
+    const res = await app.request(`/api/sessions?${range}`);
+    assert.equal(res.status, 200);
+    const body: SessionListResponse = await res.json();
+    const ids = body.sessions.map((s) => s.id).sort();
+    assert.deepEqual(ids, ['ar-beta', 'ar-content', 'ar-in', 'ar-noq']);
+    assert.equal(body.total, 4);
+    const inRow = body.sessions.find((s) => s.id === 'ar-in')!;
+    assert.equal(inRow.last_active_in_range, '2026-12-14T20:30:00.000Z');
+    for (const s of body.sessions) {
+      assert.equal(typeof s.last_active_in_range, 'string');
+    }
+  });
+
+  it('excludes a session whose span covers the range but has no event in it', async () => {
+    const res = await app.request(`/api/sessions?${range}`);
+    const body: SessionListResponse = await res.json();
+    assert.ok(!body.sessions.some((s) => s.id === 'ar-span'));
+    assert.ok(!body.sessions.some((s) => s.id === 'ar-edge'), 'event at active_to is outside the half-open range');
+  });
+
+  it('normalizes non-canonical date values before filtering', async () => {
+    const res = await app.request('/api/sessions?active_from=2026-12-14&active_to=2026-12-15T00:00:00Z');
+    assert.equal(res.status, 200);
+    const body: SessionListResponse = await res.json();
+    assert.equal(body.total, 4);
+  });
+
+  for (const [label, qs] of [
+    ['only active_from', `active_from=${encodeURIComponent(FROM)}`],
+    ['only active_to', `active_to=${encodeURIComponent(TO)}`],
+    ['an unparseable value', `active_from=yesterday-ish&active_to=${encodeURIComponent(TO)}`],
+  ] as const) {
+    it(`returns 400 with an actionable error for ${label}`, async () => {
+      const res = await app.request(`/api/sessions?${qs}`);
+      assert.equal(res.status, 400);
+      const body = await res.json() as { error: string };
+      assert.match(body.error, /active_from/);
+      assert.match(body.error, /active_to/);
+      assert.match(body.error, /e\.g\./);
+    });
+  }
+
+  it('omits last_active_in_range when no range is set', async () => {
+    const res = await app.request('/api/sessions');
+    assert.equal(res.status, 200);
+    const body: SessionListResponse = await res.json();
+    assert.equal(body.total, 7);
+    for (const s of body.sessions) {
+      assert.ok(!('last_active_in_range' in s));
+    }
+  });
+
+  it('ANDs the range with q and project_path, and total matches', async () => {
+    const res = await app.request(`/api/sessions?${range}&q=refactor&project_path=${encodeURIComponent('/p/alpha')}`);
+    assert.equal(res.status, 200);
+    const body: SessionListResponse = await res.json();
+    const ids = body.sessions.map((s) => s.id).sort();
+    assert.deepEqual(ids, ['ar-content', 'ar-in']);
+    assert.equal(body.total, 2);
+    for (const s of body.sessions) {
+      assert.equal(typeof s.last_active_in_range, 'string');
+    }
+  });
+
+  it('pages a ranged result with limit/offset while total stays the full count', async () => {
+    const res = await app.request(`/api/sessions?${range}&limit=1&offset=1`);
+    const body: SessionListResponse = await res.json();
+    assert.equal(body.sessions.length, 1);
+    assert.equal(body.total, 4);
+  });
+});
