@@ -115,6 +115,9 @@ export interface SessionFilters {
   since?: string;
   until?: string;
   q?: string;
+  /** Activity range, half-open `[activeFrom, activeTo)`. Applied only when both are set. */
+  activeFrom?: string;
+  activeTo?: string;
   sort?: string;
   order?: 'asc' | 'desc';
   limit?: number;
@@ -136,9 +139,29 @@ const SESSION_LIST_COLUMNS = `
   cost_estimate_usd
 `;
 
+/**
+ * Activity-range filter: the session has at least one event with
+ * `@activeFrom <= timestamp < @activeTo`. The cheap start/end pre-filter prunes
+ * sessions that cannot overlap the range before the EXISTS probe; a NULL
+ * `ended_at` always passes it, so a still-open session that started before the
+ * range is not dropped. The bound is half-open because timestamps
+ * compare as strings: a stamp without milliseconds (`…23:59:59Z`) sorts after
+ * `…23:59:59.999Z`, but below the next midnight. Expects the outer `sessions`
+ * table aliased `s`; the EXISTS probe uses `idx_events_session_time`.
+ */
+const ACTIVE_RANGE_CONDITION = `(ended_at IS NULL OR ended_at >= @activeFrom) AND started_at < @activeTo
+  AND EXISTS (SELECT 1 FROM events e WHERE e.session_id = s.id
+              AND e.timestamp >= @activeFrom AND e.timestamp < @activeTo)`;
+
+/** Latest in-range event timestamp; selected only when a range is set. */
+const LAST_ACTIVE_IN_RANGE_COLUMN = `(SELECT MAX(e.timestamp) FROM events e WHERE e.session_id = s.id
+    AND e.timestamp >= @activeFrom AND e.timestamp < @activeTo) AS last_active_in_range`;
+
+export type SessionListRow = Session & { last_active_in_range?: string | null };
+
 export function listSessions(
   filters: SessionFilters = {},
-): { sessions: Session[]; total: number; ftsMatch: string | null } {
+): { sessions: SessionListRow[]; total: number; ftsMatch: string | null } {
   const db = getDb();
   const conditions: string[] = [];
   const params: Record<string, unknown> = {};
@@ -166,6 +189,13 @@ export function listSessions(
     conditions.push('started_at <= @until');
     params.until = filters.until;
   }
+  const hasActiveRange = Boolean(filters.activeFrom && filters.activeTo);
+  if (hasActiveRange) {
+    conditions.push(`(${ACTIVE_RANGE_CONDITION})`);
+    params.activeFrom = filters.activeFrom;
+    params.activeTo = filters.activeTo;
+  }
+  const activeColumn = hasActiveRange ? `, ${LAST_ACTIVE_IN_RANGE_COLUMN}` : '';
 
   // Free-text query (issue #67). When the text yields an FTS expression we also
   // search user/assistant message content and rank by where the hit landed
@@ -228,7 +258,7 @@ export function listSessions(
         FROM matched m LEFT JOIN firstuser fu ON fu.session_id = m.session_id
         GROUP BY m.session_id
       )
-      SELECT ${SESSION_LIST_COLUMNS},
+      SELECT ${SESSION_LIST_COLUMNS}${activeColumn},
         min(
           CASE WHEN ${metadataMatch} THEN 1 ELSE 99 END,
           coalesce(cr.content_tier, 99)
@@ -239,7 +269,7 @@ export function listSessions(
       WHERE (${metadataMatch} OR cr.session_id IS NOT NULL) ${extra}
       ORDER BY match_tier ASC, ${orderExpr} ${sortOrder}, id ASC
       LIMIT @limit OFFSET @offset
-    `).all({ ...params, limit, offset }) as (Session & { _total: number; match_tier: number })[];
+    `).all({ ...params, limit, offset }) as (SessionListRow & { _total: number; match_tier: number })[];
 
     const total = rows.length > 0 ? rows[0]._total : 0;
     return { sessions: rows, total, ftsMatch };
@@ -251,8 +281,8 @@ export function listSessions(
   // pass. `id` is a stable tiebreaker so pagination stays deterministic when the
   // primary key has ties (e.g. many sessions at 0% peak context).
   const rows = db.prepare(
-    `SELECT ${SESSION_LIST_COLUMNS}, COUNT(*) OVER() as _total FROM sessions ${where} ORDER BY ${orderExpr} ${sortOrder}, id ASC LIMIT @limit OFFSET @offset`,
-  ).all({ ...params, limit, offset }) as (Session & { _total: number })[];
+    `SELECT ${SESSION_LIST_COLUMNS}${activeColumn}, COUNT(*) OVER() as _total FROM sessions s ${where} ORDER BY ${orderExpr} ${sortOrder}, id ASC LIMIT @limit OFFSET @offset`,
+  ).all({ ...params, limit, offset }) as (SessionListRow & { _total: number })[];
 
   const total = rows.length > 0 ? rows[0]._total : 0;
 
