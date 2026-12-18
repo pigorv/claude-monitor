@@ -9,6 +9,8 @@ import { AgentTree } from '../../frontend/src/components/AgentTree.js';
 import { groupTimelineItems } from '../../frontend/src/components/Timeline.js';
 import { Dropdown } from '../../frontend/src/components/Dropdown.js';
 import { FilterBar } from '../../frontend/src/components/FilterBar.js';
+import { ActiveRangeFilter, rangeForOption, validateCustomDraft } from '../../frontend/src/components/ActiveRangeFilter.js';
+import type { ActiveRange } from '../../frontend/src/lib/active-range.js';
 import { TokenBudgetSummary } from '../../frontend/src/components/TokenBudgetSummary.js';
 import { ExportButton } from '../../frontend/src/components/ExportButton.js';
 import { Modal } from '../../frontend/src/components/Modal.js';
@@ -1041,10 +1043,10 @@ describe('FilterBar', () => {
     assert.ok(out.includes('search-input'), 'should render search input');
   });
 
-  it('renders three dropdown triggers', () => {
+  it('renders four dropdown triggers', () => {
     const out = render(html`<${FilterBar} ...${baseFilterBarProps} />`);
     const count = (out.match(/class="dd-trigger"/g) ?? []).length;
-    assert.equal(count, 3, 'should render project, model, and sort dropdowns');
+    assert.equal(count, 4, 'should render project, model, active-range, and sort dropdowns');
   });
 
   it('shows result count badge with correct total', () => {
@@ -1087,9 +1089,144 @@ describe('FilterBar', () => {
     assert.ok(out.includes('Longest duration'), 'should show sort label in trigger');
   });
 
+  it('renders the Active range control between Model and Sort', () => {
+    const out = render(html`<${FilterBar} ...${baseFilterBarProps} modelFilter="opus" />`);
+    const activePos = out.indexOf('Active ·');
+    assert.ok(activePos > out.indexOf('Opus'), 'Active control follows Model');
+    assert.ok(activePos < out.indexOf('Latest'), 'Active control precedes Sort');
+    assert.ok(out.includes('Any time'), 'defaults to Any time without activeRange');
+  });
+
+  it('passes activeRange through to the Active control', () => {
+    const out = render(html`<${FilterBar} ...${baseFilterBarProps} activeRange=${{ kind: 'preset', preset: 'today' }} />`);
+    assert.ok(out.includes('dd-range-set'), 'Active trigger is highlighted when a range is set');
+  });
+
   it('shows ellipsis placeholder in count while loading', () => {
     const out = render(html`<${FilterBar} ...${baseFilterBarProps} loading=${true} total=${0} />`);
     assert.ok(out.includes('…'), 'should show ellipsis while loading');
+  });
+});
+
+// ─── ActiveRangeFilter ──────────────────────────────────
+// SSR-only (no jsdom): open / custom-section / draft states are driven by the
+// `defaultOpen` / `defaultCustomOpen` / `defaultDraft` seams, and the click
+// handlers' decisions are covered through the exported pure helpers they call.
+
+const AR_NOW = new Date(2026, 11, 14, 15, 30); // Mon Dec 14 2026, local
+const textOf = (markup: string) => markup.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+const triggerOf = (markup: string) => {
+  const m = markup.match(/<button class="dd-trigger"[\s\S]*?<\/button>/);
+  assert.ok(m, 'trigger should render');
+  return m[0];
+};
+const applyButtonOf = (markup: string) => {
+  const m = markup.match(/<button[^>]*class="btn"[^>]*>\s*Apply\s*<\/button>/);
+  assert.ok(m, 'Apply button should render');
+  return m[0];
+};
+
+describe('ActiveRangeFilter', () => {
+  it('reads "Active · Any time" without dd-range-set when value is null', () => {
+    const out = render(html`<${ActiveRangeFilter} value=${null} onChange=${() => {}} now=${AR_NOW} />`);
+    assert.ok(textOf(triggerOf(out)).includes('Active · Any time'), 'trigger reads "Active · Any time"');
+    assert.ok(!out.includes('dd-range-set'), 'no range-set modifier when unset');
+    assert.ok(out.includes('class="cal"'), 'calendar icon renders');
+    assert.ok(out.includes('Filter by activity date'), 'trigger has an accessible name/title');
+    assert.ok(!out.includes('dd-popover'), 'popover closed by default');
+  });
+
+  it('adds dd-range-set and shows the preset label when a preset is set', () => {
+    const value: ActiveRange = { kind: 'preset', preset: '7d' };
+    const out = render(html`<${ActiveRangeFilter} value=${value} onChange=${() => {}} now=${AR_NOW} />`);
+    assert.ok(/class="dd-root dd-range-set"/.test(out), 'root carries dd-range-set');
+    assert.ok(textOf(triggerOf(out)).includes('Active · Last 7 days'), 'trigger reads "Active · Last 7 days"');
+  });
+
+  it('shows the custom range label when a custom range is set', () => {
+    const value: ActiveRange = { kind: 'custom', from: '2026-11-01', to: '2026-11-07' };
+    const out = render(html`<${ActiveRangeFilter} value=${value} onChange=${() => {}} now=${AR_NOW} />`);
+    assert.ok(out.includes('dd-range-set'), 'root carries dd-range-set');
+    assert.ok(textOf(triggerOf(out)).includes('Active · Nov 1 – Nov 7'), 'trigger shows custom label');
+  });
+
+  it('lists presets with resolved-date hints, a divider, and "Custom range…" when open', () => {
+    const out = render(html`<${ActiveRangeFilter} value=${null} onChange=${() => {}} now=${AR_NOW} defaultOpen=${true} />`);
+    assert.ok(out.includes('class="dd-popover range"'), 'popover has the range modifier');
+    const text = textOf(out);
+    for (const s of ['Any time', 'Today Dec 14', 'Yesterday Dec 13', 'Last 7 days Dec 8 – 14', 'Last 30 days Nov 15 – Dec 14', 'Custom range…']) {
+      assert.ok(text.includes(s), `popover should include "${s}"`);
+    }
+    assert.ok(out.includes('dd-divider'), 'divider renders');
+    assert.ok(out.indexOf('dd-divider') < out.indexOf('Custom range…'), 'divider precedes "Custom range…"');
+    assert.ok(!out.includes('range-custom'), 'custom section collapsed by default');
+    const sel = out.match(/class="dd-option dd-option-selected"[^>]*>\s*([^<]+)/);
+    assert.equal(sel?.[1].trim(), 'Any time', '"Any time" is selected when value is null');
+  });
+
+  it('marks the active preset as selected', () => {
+    const value: ActiveRange = { kind: 'preset', preset: 'yesterday' };
+    const out = render(html`<${ActiveRangeFilter} value=${value} onChange=${() => {}} now=${AR_NOW} defaultOpen=${true} />`);
+    const sel = out.match(/class="dd-option dd-option-selected"[^>]*>\s*([^<]+)/);
+    assert.equal(sel?.[1].trim(), 'Yesterday');
+  });
+
+  it('enables Apply with the neutral hint for a valid draft', () => {
+    const out = render(html`<${ActiveRangeFilter} value=${null} onChange=${() => {}} now=${AR_NOW}
+      defaultOpen=${true} defaultCustomOpen=${true} defaultDraft=${{ from: '2026-12-01', to: '2026-12-07' }} />`);
+    assert.ok(out.includes('range-custom'), 'custom section renders');
+    assert.equal((out.match(/type="date"/g) ?? []).length, 2, 'From and To date inputs render');
+    assert.ok(out.includes('value="2026-12-01"') && out.includes('value="2026-12-07"'), 'inputs bound to the draft');
+    assert.ok(!/\bdisabled\b/.test(applyButtonOf(out)), 'Apply is enabled');
+    assert.ok(!out.includes('range-hint err'), 'no error hint');
+    assert.ok(!out.includes('invalid'), 'no invalid input');
+    assert.ok(out.includes('Local days, both ends inclusive.'), 'neutral hint renders');
+    assert.ok(out.includes('Cancel'), 'Cancel renders');
+  });
+
+  it('disables Apply with an inline error when To is before From', () => {
+    const out = render(html`<${ActiveRangeFilter} value=${null} onChange=${() => {}} now=${AR_NOW}
+      defaultOpen=${true} defaultCustomOpen=${true} defaultDraft=${{ from: '2026-12-07', to: '2026-12-01' }} />`);
+    assert.ok(/\bdisabled\b/.test(applyButtonOf(out)), 'Apply is disabled');
+    assert.ok(out.includes('range-hint err'), 'error hint renders');
+    assert.ok(out.includes('“To” is before “From”.'), 'reversed-range message renders');
+    assert.ok(/id="active-range-to"[^>]*class="invalid"|class="invalid"[^>]*id="active-range-to"/.test(out), 'To input is marked invalid');
+  });
+
+  it('disables Apply with an inline error when a field is empty', () => {
+    const out = render(html`<${ActiveRangeFilter} value=${null} onChange=${() => {}} now=${AR_NOW}
+      defaultOpen=${true} defaultCustomOpen=${true} defaultDraft=${{ from: '2026-12-07', to: '' }} />`);
+    assert.ok(/\bdisabled\b/.test(applyButtonOf(out)), 'Apply is disabled');
+    assert.ok(out.includes('Pick both dates.'), 'empty-field message renders');
+  });
+});
+
+describe('rangeForOption', () => {
+  it('maps "any" to null (Any time)', () => {
+    assert.equal(rangeForOption('any'), null);
+  });
+
+  it('maps preset option values to preset ranges', () => {
+    for (const preset of ['today', 'yesterday', '7d', '30d'] as const) {
+      assert.deepEqual(rangeForOption(preset), { kind: 'preset', preset });
+    }
+  });
+});
+
+describe('validateCustomDraft', () => {
+  it('requires both dates', () => {
+    assert.equal(validateCustomDraft('', '2026-12-01'), 'Pick both dates.');
+    assert.equal(validateCustomDraft('2026-12-01', ''), 'Pick both dates.');
+    assert.equal(validateCustomDraft('', ''), 'Pick both dates.');
+  });
+
+  it('rejects To before From', () => {
+    assert.equal(validateCustomDraft('2026-12-07', '2026-12-01'), '“To” is before “From”.');
+  });
+
+  it('accepts a forward range and a single day', () => {
+    assert.equal(validateCustomDraft('2026-12-01', '2026-12-07'), null);
+    assert.equal(validateCustomDraft('2026-12-01', '2026-12-01'), null);
   });
 });
 
