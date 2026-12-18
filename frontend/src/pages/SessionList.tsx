@@ -7,6 +7,7 @@ import { usePersistentState } from "../hooks/usePersistentState";
 import { useInfiniteScroll } from "../hooks/useInfiniteScroll";
 import { updateParams } from "../lib/url-state";
 import { migrateProjectFilterKey } from "../lib/migrate-project-filter";
+import { formatActiveDay } from "../lib/active-range";
 import { projectColor, formatTokenCount } from "../lib/format";
 import { ctxLevel } from "../lib/ctx";
 import { modelClass, modelLabel, modelVersion, isOneMSonnet } from "../lib/model-meta";
@@ -163,7 +164,7 @@ export function renderSnippet(snip: string): unknown[] {
   return nodes;
 }
 
-export function SessionRow({ s }: { s: SessionSummary }) {
+export function SessionRow({ s, rangeFrom }: { s: SessionSummary; rangeFrom?: Date }) {
   const summary = (s.summary ?? "").trim();
   const startedName = s.started_with?.name;
   // The started-with pill carries the slash-command/skill name on the title
@@ -197,7 +198,14 @@ export function SessionRow({ s }: { s: SessionSummary }) {
   const endedDate = new Date(startMs + dur);
   const rel = formatRelative(s.started_at);
   const clock = formatClock(endedDate);
-  const timeTitle = `Started ${s.started_at}\nEnded ${isNaN(endedDate.getTime()) ? "—" : endedDate.toISOString()}`;
+  const activeIso = s.last_active_in_range;
+  const timeTitle =
+    `Started ${s.started_at}\nEnded ${isNaN(endedDate.getTime()) ? "—" : endedDate.toISOString()}` +
+    (activeIso ? `\nLast active in range ${activeIso}` : "");
+  // With an Active range set, the rail leads with the last activity inside the
+  // range; the start time only shows when the session began before the range.
+  const startedBeforeRange =
+    !!activeIso && rangeFrom != null && startMs < rangeFrom.getTime();
 
   const cost = s.cost_estimate_usd != null && s.cost_estimate_usd > 0
     ? `$${s.cost_estimate_usd.toFixed(2)}`
@@ -248,8 +256,15 @@ export function SessionRow({ s }: { s: SessionSummary }) {
       </div>
       <div class="srow-rail">
         <div class="rail-time" title=${timeTitle}>
-          ${rel} <span class="rail-arrow">→</span> ${clock}
+          ${activeIso
+            ? html`<span class="rail-active"
+                ><span class="rail-active-dot" aria-hidden="true"></span>active ${formatActiveDay(activeIso)} ${formatClock(new Date(activeIso))}</span
+              >`
+            : html`${rel} <span class="rail-arrow">→</span> ${clock}`}
         </div>
+        ${startedBeforeRange
+          ? html`<div class="rail-started">started ${rel}</div>`
+          : null}
         <div class="rail-model">${html`<${ModelPill} s=${s} />`}</div>
         <div class="rail-cost">
           ${formatDuration(s.duration_ms)}${cost

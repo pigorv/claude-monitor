@@ -1322,4 +1322,40 @@ describe('SessionRow', () => {
     const out = render(html`<${SessionRow} s=${makeSession({ id: 'other-id' })} />`);
     assert.ok(out.includes('href="#/session/other-id"'), 'href should track the id');
   });
+
+  it('annotates the rail with last activity and the start when the session began before the range', () => {
+    const s = makeSession({
+      started_at: '2026-12-06T10:00:00Z',
+      last_active_in_range: '2026-12-13T16:40:00.000Z',
+    });
+    const out = render(html`<${SessionRow} s=${s} rangeFrom=${new Date('2026-12-13T00:00:00Z')} />`);
+    assert.ok(out.includes('class="rail-active"'), 'rail should lead with the active annotation');
+    assert.ok(out.includes('class="rail-active-dot"'), 'active annotation should carry the dot');
+    assert.ok(out.includes('active '), 'active annotation should read "active …"');
+    assert.ok(out.includes('class="rail-started"'), 'started line should show for pre-range starts');
+    assert.ok(out.includes('started '), 'started line should read "started …"');
+    assert.ok(!out.includes('rail-arrow'), 'started → ended arrow should be replaced');
+    assert.ok(
+      out.includes('Last active in range 2026-12-13T16:40:00.000Z'),
+      'tooltip should include the last-active timestamp',
+    );
+  });
+
+  it('omits the started line when the session started inside the range', () => {
+    const s = makeSession({
+      started_at: '2026-12-13T10:00:00Z',
+      last_active_in_range: '2026-12-13T16:40:00.000Z',
+    });
+    const out = render(html`<${SessionRow} s=${s} rangeFrom=${new Date('2026-12-13T00:00:00Z')} />`);
+    assert.ok(out.includes('class="rail-active"'), 'rail should lead with the active annotation');
+    assert.ok(!out.includes('rail-started'), 'no started line when the session began in range');
+  });
+
+  it('keeps the started → ended rail when no range is set', () => {
+    const out = render(html`<${SessionRow} s=${makeSession()} />`);
+    assert.ok(out.includes('class="rail-arrow"'), 'rail should keep the started → ended arrow');
+    assert.ok(!out.includes('rail-active'), 'no active annotation without a range');
+    assert.ok(!out.includes('rail-started'), 'no started line without a range');
+    assert.ok(!out.includes('Last active in range'), 'tooltip unchanged without a range');
+  });
 });

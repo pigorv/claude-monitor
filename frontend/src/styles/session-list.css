@@ -247,6 +247,28 @@
   margin: 0 2px;
 }
 
+/* Active-range annotation: last activity inside the selected range */
+.rail-active {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
+.rail-active-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  display: inline-block;
+}
+
+.rail-started {
+  font-size: 10px;
+  margin-top: -3px;
+}
+
 .rail-model {
   display: flex;
 }
