@@ -1836,6 +1836,18 @@
   font-weight: 600;
 }
 
+.tt-actual {
+  color: var(--color-text-tertiary);
+}
+
+.tt-sim-title {
+  font-weight: 600;
+}
+
+.tt-sim-cost {
+  color: var(--color-text-secondary);
+}
+
 .tt-event-sep {
   height: 1px;
   background: var(--color-border-primary);
