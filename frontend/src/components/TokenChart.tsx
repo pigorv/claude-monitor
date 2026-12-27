@@ -2,15 +2,21 @@ import { useRef, useEffect, useState, useCallback, useMemo } from "preact/hooks"
 import { html } from "htm/preact";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
-import type { TokenDataPoint, CompactionDetail, Session, FileActivityData, EventAnnotation } from "../../../src/shared/types";
+import type { TokenDataPoint, CompactionDetail, Session, FileActivityData, EventAnnotation, CacheTtl, CacheTtlMarker } from "../../../src/shared/types";
 import {
   resolveThresholds,
   transformTimeline,
+  buildChartData,
   buildChartOpts,
   computeYScale,
+  simulateCacheRead,
+  SIMULATION_MARKERS,
 } from "../lib/chart-config";
 import { CHART } from "../lib/chart-palette";
+import { NO_COMPARISON, requestComparison, shownSimulation } from "../lib/cache-ttl-state";
+import type { CacheTtlState, ShownSimulation } from "../lib/cache-ttl-state";
 import { modelLabelFull } from "../lib/model-meta";
+import { CacheTtlStrip } from "./CacheTtlStrip";
 
 interface TokenChartProps {
   timeline: TokenDataPoint[];
@@ -19,6 +25,8 @@ interface TokenChartProps {
   session: Session;
   fileActivity?: FileActivityData;
   eventAnnotations?: EventAnnotation[];
+  /** False when the session's transcript was deleted, so TTLs can't be compared. */
+  transcriptExists?: boolean;
 }
 
 function formatTokens(n: number): string {
@@ -37,15 +45,68 @@ function formatTime(isoTimestamp: string): string {
   return new Date(isoTimestamp).toLocaleTimeString("en-US", { hour12: false });
 }
 
-export function TokenChart({ timeline, model, compactionDetails, session, fileActivity, eventAnnotations }: TokenChartProps) {
+export function ChartLegend({ simulation }: { simulation: ShownSimulation | null }) {
+  const markers = (Object.keys(SIMULATION_MARKERS) as CacheTtlMarker[])
+    .filter((marker) => simulation?.turns.some((t) => t.marker === marker));
+
+  return html`
+    <div class=${simulation ? "chart-legend simulated" : "chart-legend"}>
+      <span class="legend-item"><span class="legend-dot" style=${"background:" + CHART.purple}></span> Context %</span>
+      ${simulation ? html`
+        <span class="legend-item"><span class="legend-dot" style=${"background:" + CHART.teal}></span> Cache read (simulated ${simulation.simulated})</span>
+        <span class="legend-item"><span class="legend-dot legend-dot-dashed" style=${"border-color:" + CHART.actualSeriesStroke}></span> Actual ${simulation.actual}</span>
+      ` : html`
+        <span class="legend-item"><span class="legend-dot" style=${"background:" + CHART.tealCursorFill}></span> Cache read</span>
+      `}
+      <span class="legend-item"><span class="legend-dot legend-dot-zone" style=${"background:" + CHART.amberLegendFill + "; border: 1px solid " + CHART.amberLegendStroke}></span> Warning</span>
+      <span class="legend-item"><span class="legend-dot legend-dot-zone" style=${"background:" + CHART.redLegendFill + "; border: 1px solid " + CHART.redLegendStroke}></span> Danger</span>
+      <span class="legend-sep">|</span>
+      <span class="legend-item"><span class="legend-dot legend-dot-line" style=${"background:" + CHART.ctxDanger}></span> Compaction</span>
+      ${markers.map((marker) => {
+        const { label, fill, stroke } = SIMULATION_MARKERS[marker];
+        return html`<span key=${marker} class="legend-item"><span class="legend-dot legend-dot-marker" style=${"background:" + fill + "; border-color:" + stroke}></span> ${label}</span>`;
+      })}
+    </div>
+  `;
+}
+
+export function TokenChart({ timeline, model, compactionDetails, session, fileActivity, eventAnnotations, transcriptExists = true }: TokenChartProps) {
+  const cardRef = useRef<HTMLDivElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<uPlot | null>(null);
   const [dimensions, setDimensions] = useState({ width: 800, height: 220 });
+  const [cacheTtl, setCacheTtl] = useState<CacheTtlState>(NO_COMPARISON);
+  const cancelCompare = useRef<(() => void) | null>(null);
+  const compareHadFocus = useRef(false);
 
   const thresholds = resolveThresholds(model);
   const chartData = transformTimeline(timeline, thresholds.maxTokens, eventAnnotations);
   const yScale = useMemo(() => computeYScale(chartData.contextPct, thresholds), [chartData.contextPct, thresholds]);
+
+  const simulation = shownSimulation(cacheTtl);
+  const simulatedTurns = simulation?.turns; // same array until the next request, unlike `simulation`
+
+  // The comparison belongs to one session and one visit to this tab
+  useEffect(() => {
+    setCacheTtl(NO_COMPARISON);
+    return () => cancelCompare.current?.();
+  }, [session.id]);
+
+  function handleCompare() {
+    const focused = document.activeElement;
+    compareHadFocus.current = focused !== null && focused === cardRef.current?.querySelector(".ttl-compare-btn");
+    cancelCompare.current?.();
+    cancelCompare.current = requestComparison(session.id, setCacheTtl);
+  }
+
+  // The pressed button is disabled while loading and then replaced by the switch, which drops its focus
+  useEffect(() => {
+    if (cacheTtl.loading || !compareHadFocus.current) return;
+    compareHadFocus.current = false;
+    if (document.activeElement !== document.body) return; // the user moved on
+    cardRef.current?.querySelector<HTMLElement>(".ttl-seg-btn.selected, .ttl-compare-btn")?.focus();
+  }, [cacheTtl.loading]);
 
   // Resize observer on the outer wrapper
   useEffect(() => {
@@ -78,12 +139,9 @@ export function TokenChart({ timeline, model, compactionDetails, session, fileAc
       chartRef.current = null;
     }
 
-    const opts = buildChartOpts(chartData, thresholds, dimensions.width, dimensions.height);
-    const data: uPlot.AlignedData = [
-      chartData.timestamps,
-      chartData.contextPct,
-      chartData.cacheReadPct,
-    ];
+    const simulated = simulatedTurns && simulateCacheRead(chartData, simulatedTurns, thresholds.maxTokens);
+    const opts = buildChartOpts(chartData, thresholds, dimensions.width, dimensions.height, simulated);
+    const data = buildChartData(chartData, simulated);
 
     chartRef.current = new uPlot(opts, data, el);
 
@@ -93,7 +151,7 @@ export function TokenChart({ timeline, model, compactionDetails, session, fileAc
         chartRef.current = null;
       }
     };
-  }, [timeline, dimensions.width, dimensions.height, model]);
+  }, [timeline, dimensions.width, dimensions.height, model, simulatedTurns]);
 
   // Reset zoom handler
   const handleResetZoom = useCallback(() => {
@@ -133,22 +191,24 @@ export function TokenChart({ timeline, model, compactionDetails, session, fileAc
     <div class="context-tab">
 
       <!-- Context utilization chart -->
-      <div class="context-card">
+      <div class="context-card" ref=${cardRef}>
         <div class="context-card-header">
           <div class="section-title">Context utilization over time</div>
           <div class="chart-subtitle">${modelName} \u00b7 ${formatTokens(thresholds.maxTokens)} window</div>
         </div>
+        <${CacheTtlStrip}
+          transcriptExists=${transcriptExists}
+          loading=${cacheTtl.loading}
+          error=${cacheTtl.error}
+          result=${cacheTtl.result}
+          selected=${cacheTtl.selected}
+          onCompare=${handleCompare}
+          onSelect=${(selected: CacheTtl) => setCacheTtl((state) => ({ ...state, selected }))}
+        />
         <div class="context-card-body">
           <div class="chart-container" ref=${wrapperRef}>
             <div class="chart-header">
-              <div class="chart-legend">
-                <span class="legend-item"><span class="legend-dot" style=${"background:" + CHART.purple}></span> Context %</span>
-                <span class="legend-item"><span class="legend-dot" style=${"background:" + CHART.tealCursorFill}></span> Cache read</span>
-                <span class="legend-item"><span class="legend-dot legend-dot-zone" style=${"background:" + CHART.amberLegendFill + "; border: 1px solid " + CHART.amberLegendStroke}></span> Warning</span>
-                <span class="legend-item"><span class="legend-dot legend-dot-zone" style=${"background:" + CHART.redLegendFill + "; border: 1px solid " + CHART.redLegendStroke}></span> Danger</span>
-                <span class="legend-sep">|</span>
-                <span class="legend-item"><span class="legend-dot legend-dot-line" style=${"background:" + CHART.ctxDanger}></span> Compaction</span>
-              </div>
+              <${ChartLegend} simulation=${simulation} />
             </div>
             <div class="chart-canvas-wrap" ref=${canvasRef}></div>
             ${(!yScale.warningVisible || !yScale.dangerVisible) && html`
