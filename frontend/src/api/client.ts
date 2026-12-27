@@ -1,4 +1,4 @@
-import type { SessionListResponse, SessionDetailResponse, Event, ProjectInfo, HealthResponse, TokenBudget } from "../../../src/shared/types";
+import type { SessionListResponse, SessionDetailResponse, Event, ProjectInfo, HealthResponse, TokenBudget, CacheTtlComparison } from "../../../src/shared/types";
 
 export type { TokenBudget };
 
@@ -45,6 +45,10 @@ export function fetchSessions(
 
 export function fetchSession(id: string): Promise<SessionDetailResponse> {
   return fetchApi<SessionDetailResponse>(`/api/sessions/${encodeURIComponent(id)}`);
+}
+
+export function fetchCacheTtl(id: string): Promise<CacheTtlComparison> {
+  return fetchApi<CacheTtlComparison>(`/api/sessions/${encodeURIComponent(id)}/cache-ttl`);
 }
 
 export function fetchEvents(
