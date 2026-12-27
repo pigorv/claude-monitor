@@ -365,6 +365,50 @@ export interface SessionDetailResponse {
   transcript_exists: boolean;
 }
 
+// ── Cache TTL comparison (on demand, never stored) ──────────────────
+
+export type CacheTtl = '5m' | '1h';
+
+/**
+ * What a pause did to a turn's cache in the simulation: `expired` = reads became
+ * writes (5m), `kept` = writes became reads (1h), `expired_both` = the pause was
+ * over 1h, so neither TTL would have kept the cache.
+ */
+export type CacheTtlMarker = 'expired' | 'kept' | 'expired_both';
+
+export type CacheTtlUnavailableReason =
+  | 'transcript_missing' | 'ttl_unknown' | 'no_cache_writes' | 'totals_mismatch';
+
+export type CacheTtlVerdict = 'switch' | 'keep' | 'no_difference';
+
+/** A turn affected by the simulated TTL. Unaffected turns are not returned. */
+export interface CacheTtlTurn {
+  started_at: string;                  // first transcript line of the message
+  ended_at: string;                    // last transcript line of the message
+  prev_started_at: string;
+  gap_ms: number;                      // prev_started_at → started_at
+  marker: CacheTtlMarker;
+  simulated_cache_read: number;
+  tokens_moved: number;                // 0 for expired_both
+  // Simulated − actual cost of this turn, including its repriced writes.
+  // null when the model has no known price.
+  cost_delta: number | null;
+}
+
+export interface CacheTtlComparison {
+  status: 'ok' | 'unavailable';
+  reason?: CacheTtlUnavailableReason;  // set when unavailable
+  actual_ttl: CacheTtl | null;         // TTL with more write tokens; null when unknown
+  mixed: boolean;                      // the main conversation wrote with both TTLs
+  actual_cost: number | null;          // whole session, including sub-agents
+  simulated_cost: number | null;       // whole session on the other TTL
+  agents_cost: number | null;          // as billed, included in both totals
+  diff: number | null;                 // simulated − actual
+  diff_pct: number | null;             // |diff| / actual × 100, unrounded
+  verdict: CacheTtlVerdict | null;
+  turns: CacheTtlTurn[];               // affected turns when simulating the other TTL
+}
+
 export interface SessionStats {
   unique_tools: string[];
   tool_frequency: Record<string, number>;
