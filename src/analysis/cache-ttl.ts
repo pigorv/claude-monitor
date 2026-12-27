@@ -1,9 +1,128 @@
 import type { TokenSnapshot } from '../ingestion/token-tracker.js';
 import { costBreakdown, type CostParts } from '../shared/cost.js';
-import type { CacheTtl, CacheTtlMarker, CacheTtlTurn } from '../shared/types.js';
+import type {
+  CacheTtl,
+  CacheTtlComparison,
+  CacheTtlMarker,
+  CacheTtlTurn,
+  CacheTtlUnavailableReason,
+  CacheTtlVerdict,
+} from '../shared/types.js';
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000;
 const ONE_HOUR_MS = 60 * 60 * 1000;
+
+// A difference below either limit is too small to act on.
+const MIN_DIFF_MICROS = 100_000; // $0.10
+const MIN_DIFF_PCT = 5;
+
+export interface CacheTtlInput {
+  /** The main conversation's turns, from its transcript. */
+  snapshots: TokenSnapshot[];
+  /** The main conversation's model. */
+  model: string | null;
+  /** The main conversation's stored billed tokens. */
+  billedParent: CostParts;
+  /** Billed cost of the whole session, including sub-agents. */
+  costTotal: number | null;
+  /** Billed cost of the main conversation. */
+  parentCost: number | null;
+  /** Billed cost of the sub-agents. */
+  agentsCost: number | null;
+}
+
+/**
+ * Compare the session's billed cost with its cost had the main conversation
+ * used the other cache TTL. Sub-agents stay as billed in both totals.
+ */
+export function compareCacheTtl(input: CacheTtlInput): CacheTtlComparison {
+  const { snapshots, model, billedParent, costTotal, parentCost, agentsCost } = input;
+
+  const used = emptyParts();
+  for (const turn of snapshots) addParts(used, actualParts(turn));
+
+  const { cacheWrite5m, cacheWrite1h, cacheWriteDefault } = used;
+  if (cacheWrite5m + cacheWrite1h + cacheWriteDefault === 0) return unavailable('no_cache_writes');
+  if (cacheWriteDefault > 0) return unavailable('ttl_unknown');
+
+  const actualTtl: CacheTtl = cacheWrite5m > cacheWrite1h ? '5m' : '1h';
+  const mixed = cacheWrite5m > 0 && cacheWrite1h > 0;
+  if (!sameTokens(used, billedParent)) {
+    return { ...unavailable('totals_mismatch'), actual_ttl: actualTtl, mixed };
+  }
+
+  const replay = replayTurns(snapshots, actualTtl === '1h' ? '5m' : '1h', model);
+  const comparison: CacheTtlComparison = {
+    status: 'ok',
+    actual_ttl: actualTtl,
+    mixed,
+    actual_cost: null,
+    simulated_cost: null,
+    agents_cost: null,
+    diff: null,
+    diff_pct: null,
+    verdict: null,
+    turns: replay.turns,
+  };
+
+  // Check the model's own price: with only a sub-agent priced, parentCost is 0
+  // rather than null.
+  const replayCost = costBreakdown(model, replay.parts)?.total;
+  if (replayCost === undefined || costTotal === null || parentCost === null) return comparison;
+
+  const actual = toMicros(costTotal);
+  const diff = toMicros(replayCost) - toMicros(parentCost);
+  return {
+    ...comparison,
+    actual_cost: costTotal,
+    simulated_cost: (actual + diff) / 1e6,
+    agents_cost: agentsCost,
+    diff: diff / 1e6,
+    diff_pct: (Math.abs(diff) * 100) / actual,
+    verdict: verdictFor(diff, actual),
+  };
+}
+
+/** A comparison that can't be made: no costs, no verdict, no turns. */
+export function unavailable(reason: CacheTtlUnavailableReason): CacheTtlComparison {
+  return {
+    status: 'unavailable',
+    reason,
+    actual_ttl: null,
+    mixed: false,
+    actual_cost: null,
+    simulated_cost: null,
+    agents_cost: null,
+    diff: null,
+    diff_pct: null,
+    verdict: null,
+    turns: [],
+  };
+}
+
+/**
+ * Whole micro-dollars. Costs are already rounded to 6 decimals, so this only
+ * removes float noise that could otherwise decide a verdict at its limit.
+ */
+function toMicros(cost: number): number {
+  return Math.round(cost * 1e6);
+}
+
+/** Both arguments in micro-dollars. */
+function verdictFor(diff: number, actual: number): CacheTtlVerdict {
+  const size = Math.abs(diff);
+  if (size < MIN_DIFF_MICROS || size * 100 < actual * MIN_DIFF_PCT) return 'no_difference';
+  return diff < 0 ? 'switch' : 'keep';
+}
+
+function sameTokens(a: CostParts, b: CostParts): boolean {
+  return a.freshInput === b.freshInput
+    && a.cacheRead === b.cacheRead
+    && a.cacheWrite5m === b.cacheWrite5m
+    && a.cacheWrite1h === b.cacheWrite1h
+    && (a.cacheWriteDefault ?? 0) === (b.cacheWriteDefault ?? 0)
+    && a.output === b.output;
+}
 
 export interface CacheTtlReplay {
   /**
@@ -33,14 +152,7 @@ export function replayTurns(
   const sharedPrefix = snapshots[0]?.cache_read_tokens ?? 0;
   const alreadyOnTtl = wroteOnlyWith(snapshots, ttl);
 
-  const parts: CostParts = {
-    freshInput: 0,
-    cacheRead: 0,
-    cacheWrite5m: 0,
-    cacheWrite1h: 0,
-    cacheWriteDefault: 0,
-    output: 0,
-  };
+  const parts = emptyParts();
   const turns: CacheTtlTurn[] = [];
 
   snapshots.forEach((turn, i) => {
@@ -100,7 +212,18 @@ function keptByOneHour(prev: TokenSnapshot, turn: TokenSnapshot): number {
   return Math.max(0, Math.min(turn.cache_write_tokens, lost));
 }
 
-function simulatedParts(turn: TokenSnapshot, ttl: CacheTtl, readDelta: number): CostParts {
+function emptyParts(): Required<CostParts> {
+  return {
+    freshInput: 0,
+    cacheRead: 0,
+    cacheWrite5m: 0,
+    cacheWrite1h: 0,
+    cacheWriteDefault: 0,
+    output: 0,
+  };
+}
+
+function simulatedParts(turn: TokenSnapshot, ttl: CacheTtl, readDelta: number): Required<CostParts> {
   const write = turn.cache_write_tokens - readDelta;
   return {
     freshInput: turn.input_tokens,
@@ -112,7 +235,7 @@ function simulatedParts(turn: TokenSnapshot, ttl: CacheTtl, readDelta: number): 
   };
 }
 
-function actualParts(turn: TokenSnapshot): CostParts {
+function actualParts(turn: TokenSnapshot): Required<CostParts> {
   const split = turn.cache_write_5m_tokens + turn.cache_write_1h_tokens;
   return {
     freshInput: turn.input_tokens,
@@ -124,11 +247,12 @@ function actualParts(turn: TokenSnapshot): CostParts {
   };
 }
 
-function addParts(sum: CostParts, add: CostParts): void {
+function addParts(sum: Required<CostParts>, add: Required<CostParts>): void {
   sum.freshInput += add.freshInput;
   sum.cacheRead += add.cacheRead;
   sum.cacheWrite5m += add.cacheWrite5m;
   sum.cacheWrite1h += add.cacheWrite1h;
+  sum.cacheWriteDefault += add.cacheWriteDefault;
   sum.output += add.output;
 }
 

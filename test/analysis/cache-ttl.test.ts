@@ -1,15 +1,15 @@
 import { describe, it } from 'vitest';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { replayTurns } from '../../src/analysis/cache-ttl.js';
+import { compareCacheTtl, replayTurns, unavailable } from '../../src/analysis/cache-ttl.js';
 import { parseTranscriptWithTitle } from '../../src/ingestion/jsonl-parser.js';
 import {
   buildTokenSnapshots,
   computeAggregates,
   type TokenSnapshot,
 } from '../../src/ingestion/token-tracker.js';
-import { costBreakdown } from '../../src/shared/cost.js';
-import type { CacheTtl } from '../../src/shared/types.js';
+import { costBreakdown, sessionCostUsd, type CostParts } from '../../src/shared/cost.js';
+import type { CacheTtl, CacheTtlComparison } from '../../src/shared/types.js';
 
 // Per MTok: cache read $0.50, 5m write $6.25, 1h write $10, default write $6.25.
 const MODEL = 'claude-opus-4-8';
@@ -343,6 +343,237 @@ describe('replayTurns: main-conversation fixtures', () => {
         ]),
         markers,
       );
+    });
+  }
+});
+
+// ── Whole-session comparison ───────────────────────────────────────
+
+/** The main conversation's tokens as import stores them. */
+function billed(snapshots: TokenSnapshot[]): Required<CostParts> {
+  const t = computeAggregates(snapshots);
+  const split = t.total_cache_write_5m_tokens + t.total_cache_write_1h_tokens;
+  return {
+    freshInput: t.total_input_tokens_billed,
+    cacheRead: t.total_cache_read_tokens,
+    cacheWrite5m: t.total_cache_write_5m_tokens,
+    cacheWrite1h: t.total_cache_write_1h_tokens,
+    cacheWriteDefault: t.total_cache_write_tokens - split,
+    output: t.total_output_tokens,
+  };
+}
+
+/** Compare a session billed `costTotal`, or just its main conversation's cost. */
+function compare(snapshots: TokenSnapshot[], costTotal?: number): CacheTtlComparison {
+  const billedParent = billed(snapshots);
+  const parentCost = costBreakdown(MODEL, billedParent)!.total;
+  const total = costTotal ?? parentCost;
+  return compareCacheTtl({
+    snapshots,
+    model: MODEL,
+    billedParent,
+    costTotal: total,
+    parentCost,
+    agentsCost: total - parentCost,
+  });
+}
+
+describe('compareCacheTtl: unavailable', () => {
+  const written = [turn({ at: 0, read: 10_000, write: 40_000 })];
+
+  it('no_cache_writes when no turn wrote to the cache', () => {
+    assert.deepEqual(compare([turn({ at: 0, read: 10_000, write: 0 })]), unavailable('no_cache_writes'));
+  });
+
+  it('ttl_unknown when no write has a 5m/1h split', () => {
+    assert.deepEqual(compare([turn({ at: 0, read: 0, write: 40_000, ttl: null })]), unavailable('ttl_unknown'));
+  });
+
+  it('ttl_unknown when only one write lacks the split', () => {
+    const snapshots = [...written, turn({ at: MIN, read: 50_000, write: 1, ttl: null })];
+    assert.deepEqual(compare(snapshots), unavailable('ttl_unknown'));
+  });
+
+  it('ttl_unknown when one write has only a partial split', () => {
+    const partial = turn({ at: MIN, read: 50_000, write: 1_000 });
+    partial.cache_write_1h_tokens = 999;
+    assert.deepEqual(compare([...written, partial]), unavailable('ttl_unknown'));
+  });
+
+  const types: Array<keyof CostParts> = [
+    'freshInput', 'cacheRead', 'cacheWrite5m', 'cacheWrite1h', 'cacheWriteDefault', 'output',
+  ];
+  for (const type of types) {
+    it(`totals_mismatch when ${type} is one token off, keeping the known TTL`, () => {
+      const billedParent = billed(written);
+      billedParent[type] += 1;
+      assert.deepEqual(
+        compareCacheTtl({
+          snapshots: written, model: MODEL, billedParent, costTotal: 1, parentCost: 1, agentsCost: 0,
+        }),
+        { ...unavailable('totals_mismatch'), actual_ttl: '1h' },
+      );
+    });
+  }
+
+  it('totals_mismatch still reports a mixed conversation', () => {
+    const snapshots = [...written, turn({ at: MIN, read: 50_000, write: 1_000, ttl: '5m' })];
+    const result = compareCacheTtl({
+      snapshots, model: MODEL, billedParent: billed(written), costTotal: 1, parentCost: 1, agentsCost: 0,
+    });
+    assert.deepEqual(result, { ...unavailable('totals_mismatch'), actual_ttl: '1h', mixed: true });
+  });
+
+  it('treats a missing unsplit bucket as 0', () => {
+    const { cacheWriteDefault: _, ...billedParent } = billed(written);
+    const result = compareCacheTtl({
+      snapshots: written, model: MODEL, billedParent, costTotal: 1, parentCost: 1, agentsCost: 0,
+    });
+    assert.equal(result.status, 'ok');
+  });
+});
+
+describe('compareCacheTtl: actual TTL', () => {
+  const cases: Array<{ name: string; w5m: number; w1h: number; ttl: CacheTtl; mixed: boolean }> = [
+    { name: 'only 5m', w5m: 40_000, w1h: 0, ttl: '5m', mixed: false },
+    { name: 'only 1h', w5m: 0, w1h: 40_000, ttl: '1h', mixed: false },
+    { name: 'mostly 5m', w5m: 40_001, w1h: 40_000, ttl: '5m', mixed: true },
+    { name: 'mostly 1h', w5m: 40_000, w1h: 40_001, ttl: '1h', mixed: true },
+    { name: 'a tie', w5m: 40_000, w1h: 40_000, ttl: '1h', mixed: true },
+  ];
+  for (const { name, w5m, w1h, ttl, mixed } of cases) {
+    it(`${name}: ${ttl}${mixed ? ', mixed' : ''}, simulating the other`, () => {
+      const snapshots = [
+        turn({ at: 0, read: 0, write: w5m, ttl: '5m' }),
+        turn({ at: MIN, read: w5m, write: w1h, ttl: '1h' }),
+      ];
+      const result = compare(snapshots);
+      assert.equal(result.status, 'ok');
+      assert.equal(result.reason, undefined);
+      assert.equal(result.actual_ttl, ttl);
+      assert.equal(result.mixed, mixed);
+      const other = replayTurns(snapshots, ttl === '1h' ? '5m' : '1h', MODEL);
+      assert.equal(result.simulated_cost, costBreakdown(MODEL, other.parts)?.total);
+    });
+  }
+});
+
+describe('compareCacheTtl: session totals', () => {
+  it('leaves a 5m sub-agent as billed when a 1h parent is simulated on 5m', () => {
+    const snapshots = [
+      turn({ at: 0, read: 10_000, write: 40_000 }),
+      turn({ at: 10 * MIN, read: 50_000, write: 1_000 }),
+    ];
+    const billedParent = billed(snapshots);
+    const agent = {
+      model: 'claude-haiku-4-5',
+      freshInput: 500, cacheRead: 200_000, cacheWrite5m: 80_000, cacheWrite1h: 0, output: 3_000,
+    };
+    const parentCost = costBreakdown(MODEL, billedParent)!.total;
+    const agentsCost = costBreakdown(agent.model, agent)!.total;
+    const result = compareCacheTtl({
+      snapshots,
+      model: MODEL,
+      billedParent,
+      costTotal: sessionCostUsd(MODEL, billedParent, [agent]),
+      parentCost,
+      agentsCost,
+    });
+
+    const { parts, turns } = replayTurns(snapshots, '5m', MODEL);
+    assert.equal(result.agents_cost, agentsCost);
+    assertClose(result.actual_cost! - parentCost, agentsCost);
+    assertClose(result.simulated_cost! - costBreakdown(MODEL, parts)!.total, agentsCost);
+    // 40K moved from $0.50 to $6.25, 41K written at $6.25 instead of $10.
+    assert.equal(result.diff, 0.07625);
+    assert.deepEqual(result.turns, turns);
+    assert.equal(result.turns.length, 1);
+  });
+});
+
+describe('compareCacheTtl: verdict', () => {
+  // One 1h write, no pause: 5m saves $3.75 per MTok written.
+  const oneWrite = (write: number): TokenSnapshot[] => [turn({ at: 0, read: 0, write })];
+
+  // One pause moves 40K, 88K is written in total: 5m saves exactly $0.10.
+  const saves10Cents = (lastWrite = 48_000): TokenSnapshot[] => [
+    turn({ at: 0, read: 10_000, write: 40_000 }),
+    turn({ at: 10 * MIN, read: 50_000, write: lastWrite }),
+  ];
+
+  // Two pauses move 40K each, 96K is written in total: 5m costs exactly $0.10 more.
+  const adds10Cents = (lastWrite = 56_000): TokenSnapshot[] => [
+    turn({ at: 0, read: 10_000, write: 40_000 }),
+    turn({ at: 10 * MIN, read: 50_000, write: 0 }),
+    turn({ at: 20 * MIN, read: 50_000, write: lastWrite }),
+  ];
+
+  const cases: Array<{
+    name: string;
+    snapshots: TokenSnapshot[];
+    costTotal?: number;
+    diff: number;
+    verdict: CacheTtlComparison['verdict'];
+  }> = [
+    { name: 'exactly $0.10 cheaper', snapshots: saves10Cents(), diff: -0.1, verdict: 'switch' },
+    { name: 'just under $0.10 cheaper', snapshots: saves10Cents(47_999), diff: -0.099996, verdict: 'no_difference' },
+    { name: 'exactly $0.10 dearer', snapshots: adds10Cents(), diff: 0.1, verdict: 'keep' },
+    { name: 'just under $0.10 dearer', snapshots: adds10Cents(56_001), diff: 0.099996, verdict: 'no_difference' },
+    { name: 'exactly 5% cheaper', snapshots: oneWrite(40_000), costTotal: 3, diff: -0.15, verdict: 'switch' },
+    { name: 'just under 5% cheaper', snapshots: oneWrite(40_000), costTotal: 3.000001, diff: -0.15, verdict: 'no_difference' },
+    { name: 'exactly 5% dearer', snapshots: adds10Cents(), costTotal: 2, diff: 0.1, verdict: 'keep' },
+    { name: 'just under 5% dearer', snapshots: adds10Cents(), costTotal: 2.000001, diff: 0.1, verdict: 'no_difference' },
+  ];
+  for (const { name, snapshots, costTotal, diff, verdict } of cases) {
+    it(`${name}: ${verdict}`, () => {
+      const result = compare(snapshots, costTotal);
+      assert.equal(result.diff, diff);
+      assert.equal(result.verdict, verdict);
+      assertClose(result.simulated_cost! - result.actual_cost!, diff);
+    });
+  }
+
+  it('takes the % from the whole session, not the main conversation', () => {
+    const alone = compare(oneWrite(40_000));
+    assert.ok(alone.diff_pct! > 30);
+    assert.equal(alone.verdict, 'switch');
+
+    const withAgents = compare(oneWrite(40_000), 10);
+    assert.equal(withAgents.diff_pct, 1.5);
+    assert.equal(withAgents.verdict, 'no_difference');
+  });
+
+  it('returns the % unrounded', () => {
+    assertClose(compare(oneWrite(40_000), 7).diff_pct, 15 / 7);
+  });
+});
+
+describe('compareCacheTtl: no known price', () => {
+  const snapshots = [
+    turn({ at: 0, read: 10_000, write: 40_000 }),
+    turn({ at: 10 * MIN, read: 50_000, write: 1_000 }),
+  ];
+  const costs = [
+    { name: 'nothing priced', costTotal: null, parentCost: null, agentsCost: null },
+    { name: 'only a sub-agent priced', costTotal: 2, parentCost: 0, agentsCost: 2 },
+  ];
+  for (const { name, ...input } of costs) {
+    it(`${name}: affected turns, but no costs or verdict`, () => {
+      const { turns, ...rest } = compareCacheTtl({
+        snapshots, model: 'mystery-model', billedParent: billed(snapshots), ...input,
+      });
+      assert.deepEqual(rest, {
+        status: 'ok',
+        actual_ttl: '1h',
+        mixed: false,
+        actual_cost: null,
+        simulated_cost: null,
+        agents_cost: null,
+        diff: null,
+        diff_pct: null,
+        verdict: null,
+      });
+      assert.deepEqual(turns.map((t) => [t.marker, t.tokens_moved, t.cost_delta]), [['expired', 40_000, null]]);
     });
   }
 });
