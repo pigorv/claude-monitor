@@ -5,7 +5,10 @@ import type { ContextThresholds, TranscriptMessage } from '../shared/types.js';
 // ── Token snapshot computed from a single assistant message ─────────
 
 export interface TokenSnapshot {
+  /** Last transcript line of the message; compaction turns join on it. */
   timestamp: string;
+  /** First transcript line of the message. In memory only, never stored. */
+  started_at: string;
   input_tokens: number;
   output_tokens: number;
   cache_read_tokens: number;
@@ -80,6 +83,16 @@ export function dedupeByMessageId(messages: TranscriptMessage[]): TranscriptMess
   return messages.filter((m, i) => !m.messageId || lastIndexById.get(m.messageId) === i);
 }
 
+/** Map each assistant messageId to the timestamp of its FIRST line. */
+function firstTimestampByMessageId(messages: TranscriptMessage[]): Map<string, string> {
+  const firstById = new Map<string, string>();
+  for (const m of messages) {
+    if (m.type !== 'assistant' || !m.messageId) continue;
+    if (!firstById.has(m.messageId)) firstById.set(m.messageId, m.timestamp);
+  }
+  return firstById;
+}
+
 /**
  * Build an ordered array of TokenSnapshots from parsed transcript messages.
  * Only assistant messages with usage info contribute snapshots.
@@ -92,6 +105,7 @@ export function buildTokenSnapshots(
   let prevInputTokens = 0;
 
   const deduped = dedupeByMessageId(messages);
+  const startedAtById = firstTimestampByMessageId(messages);
 
   for (const msg of deduped) {
     if (msg.type !== 'assistant' || !msg.usage) continue;
@@ -123,6 +137,7 @@ export function buildTokenSnapshots(
 
     snapshots.push({
       timestamp: msg.timestamp,
+      started_at: (msg.messageId && startedAtById.get(msg.messageId)) || msg.timestamp,
       input_tokens: inputTokens,
       output_tokens: outputTokens,
       cache_read_tokens: cacheRead,

@@ -210,6 +210,45 @@ describe('buildTokenSnapshots', () => {
     assert.equal(snapshots[0].cache_read_tokens, 500);
     assert.equal(snapshots[0].cache_write_tokens, 200);
   });
+
+  it('takes started_at from the first line and timestamp from the last of a streamed message (Behavior #4)', () => {
+    const line = (timestamp: string, output_tokens: number, messageId: string): TranscriptMessage => ({
+      ...assistantMsg({ timestamp, input_tokens: 1000, output_tokens }),
+      messageId,
+    });
+    const messages: TranscriptMessage[] = [
+      // First line without usage (it still marks when the message started)
+      { ...line('2026-01-01T00:00:00Z', 1, 'msg-1'), usage: undefined },
+      line('2026-01-01T00:02:00Z', 10, 'msg-1'),
+      userMsg('2026-01-01T00:03:00Z'),
+      line('2026-01-01T00:04:37Z', 200, 'msg-1'),
+      line('2026-01-01T00:05:00Z', 5, 'msg-2'),
+      line('2026-01-01T00:05:10Z', 50, 'msg-2'),
+    ];
+
+    const snapshots = buildTokenSnapshots(messages);
+    assert.deepEqual(
+      snapshots.map((s) => [s.started_at, s.timestamp, s.output_tokens]),
+      [
+        ['2026-01-01T00:00:00Z', '2026-01-01T00:04:37Z', 200],
+        ['2026-01-01T00:05:00Z', '2026-01-01T00:05:10Z', 50],
+      ],
+    );
+  });
+
+  it('uses the own timestamp for started_at when a message has no messageId (Behavior #4)', () => {
+    const snapshots = buildTokenSnapshots([
+      assistantMsg({ timestamp: '2026-01-01T00:00:00Z', input_tokens: 1000, output_tokens: 10 }),
+      assistantMsg({ timestamp: '2026-01-01T00:01:00Z', input_tokens: 1100, output_tokens: 10 }),
+    ]);
+    assert.deepEqual(
+      snapshots.map((s) => [s.started_at, s.timestamp]),
+      [
+        ['2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'],
+        ['2026-01-01T00:01:00Z', '2026-01-01T00:01:00Z'],
+      ],
+    );
+  });
 });
 
 // ── computeAggregates ──────────────────────────────────────────────
