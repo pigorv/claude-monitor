@@ -10,6 +10,7 @@ import {
   appendFileSync,
   statSync,
   readFileSync,
+  renameSync,
   utimesSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -446,5 +447,42 @@ describe('transcript-watcher first sight of an already-imported session', () => 
       storedMtime,
       "another file's mtime must not mark this session as up to date",
     );
+  });
+
+  it('does not let a newer, same-named file in another project directory replace the session', async () => {
+    const file = join(projDir, 'sess-manual.jsonl');
+    writeTranscriptWithId(file, 'sess-manual');
+    await importTranscript(file);
+    const storedMtime = getSessionImportCheckpoint('sess-manual')?.last_imported_mtime;
+    const before = eventIds('sess-manual');
+
+    const otherDir = join(projectsDir, '-tmp-other-project');
+    mkdirSync(otherDir, { recursive: true });
+    const other = join(otherDir, 'sess-manual.jsonl');
+    writeTranscriptWithId(other, 'sess-manual');
+    appendTurn(other, 'sess-manual');
+
+    await scanOnce();
+
+    assert.equal(getSession('sess-manual')?.transcript_path, file);
+    assert.equal(getSessionImportCheckpoint('sess-manual')?.last_imported_mtime, storedMtime);
+    assert.deepEqual(eventIds('sess-manual'), before, 'events must not be rewritten');
+  });
+
+  it('follows a transcript that was moved to another project directory and then grew', async () => {
+    const file = join(projDir, 'sess-manual.jsonl');
+    writeTranscriptWithId(file, 'sess-manual');
+    await importTranscript(file);
+
+    const movedDir = join(projectsDir, '-tmp-moved-project');
+    mkdirSync(movedDir, { recursive: true });
+    const moved = join(movedDir, 'sess-manual.jsonl');
+    renameSync(file, moved);
+    appendTurn(moved, 'sess-manual');
+
+    await scanOnce();
+
+    assert.equal(getSession('sess-manual')?.transcript_path, moved);
+    assert.equal(getSession('sess-manual')?.ended_at, APPENDED_AT);
   });
 });

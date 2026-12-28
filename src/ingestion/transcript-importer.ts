@@ -56,8 +56,8 @@ export interface ImportResult {
 /**
  * Import a single JSONL transcript file into the database.
  * Returns the import result. Skips if the session already exists (idempotent),
- * unless `force` is set, or `reimportIfStale` is set and the file is newer than
- * the version last imported — then it re-imports as if forced.
+ * unless `force` is set, or `reimportIfStale` is set and the session's own file is
+ * newer than the version last imported — then it re-imports as if forced.
  */
 export async function importTranscript(
   filePath: string,
@@ -101,7 +101,14 @@ export async function importTranscript(
   if (!force) {
     const candidateId = basename(filePath, '.jsonl');
     if (candidateId && sessionExists(candidateId)) {
-      if (options.reimportIfStale && isNewerThanLastImport(candidateId, fileMtimeMs)) {
+      // A copy of the transcript in another project directory has the same filename,
+      // so check the path too: only the file the session was imported from may
+      // replace it, unless that file is gone (e.g. the project directory was moved).
+      const importedFrom = getSession(candidateId)?.transcript_path;
+      const mayReplace =
+        importedFrom != null &&
+        (resolve(importedFrom) === resolve(filePath) || !existsSync(importedFrom));
+      if (options.reimportIfStale && mayReplace && isNewerThanLastImport(candidateId, fileMtimeMs)) {
         force = true;
       } else {
         backfillImportedMtime(candidateId, fileMtimeMs);
