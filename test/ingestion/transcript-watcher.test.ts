@@ -1,4 +1,4 @@
-import { describe, it, beforeAll, afterAll } from 'vitest';
+import { describe, it, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import {
   mkdtempSync,
@@ -7,13 +7,20 @@ import {
   copyFileSync,
   cpSync,
   writeFileSync,
+  appendFileSync,
+  statSync,
   readFileSync,
   utimesSync,
 } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { getDb, closeDb } from '../../src/db/index.js';
-import { getSession, getAgentRelationships } from '../../src/db/queries/sessions.js';
+import {
+  getSession,
+  getAgentRelationships,
+  getSessionImportCheckpoint,
+} from '../../src/db/queries/sessions.js';
+import { importTranscript } from '../../src/ingestion/transcript-importer.js';
 import { createTranscriptWatcher } from '../../src/ingestion/transcript-watcher.js';
 
 function sleep(ms: number): Promise<void> {
@@ -293,5 +300,151 @@ describe('transcript-watcher', () => {
     } finally {
       watcher.stop();
     }
+  });
+});
+
+// The watcher is already running (so its startup seeding never saw the file) when
+// a transcript is imported another way — POST /api/reimport or the CLI. Only
+// setInterval is faked, so each test decides exactly when the watcher's first look
+// at the file happens instead of racing the poll.
+describe('transcript-watcher first sight of an already-imported session', () => {
+  const POLL_MS = 1_000;
+  const APPENDED_AT = '2026-12-31T00:00:00.000Z';
+  let tmpDir: string;
+  let projectsDir: string;
+  let projDir: string;
+  let watcher: ReturnType<typeof createTranscriptWatcher>;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    tmpDir = mkdtempSync(join(tmpdir(), 'transcript-watcher-first-sight-'));
+    projectsDir = join(tmpDir, 'projects');
+    projDir = join(projectsDir, '-tmp-my-project');
+    mkdirSync(projDir, { recursive: true });
+    getDb(join(tmpDir, 'test.sqlite'));
+    // Nothing on disk yet: the scan start() runs finds no files and completes.
+    watcher = createTranscriptWatcher({ projectsPath: projectsDir, pollIntervalMs: POLL_MS });
+    watcher.start();
+  });
+
+  afterEach(() => {
+    watcher.stop();
+    vi.useRealTimers();
+    closeDb();
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  /** Append one user turn and move the mtime forward, whatever the fs resolution. */
+  function appendTurn(file: string, sessionId: string): void {
+    const turn = {
+      parentUuid: 'x',
+      cwd: '/tmp/project',
+      sessionId,
+      version: '2.1.0',
+      type: 'user',
+      message: { role: 'user', content: 'a turn appended after the manual import' },
+      timestamp: APPENDED_AT,
+      uuid: `uuid-appended-${sessionId}`,
+    };
+    appendFileSync(file, JSON.stringify(turn) + '\n');
+    const later = new Date(statSync(file).mtimeMs + 5_000);
+    utimesSync(file, later, later);
+  }
+
+  function eventIds(sessionId: string): unknown[] {
+    return getDb().prepare('SELECT id FROM events WHERE session_id = ? ORDER BY id').all(sessionId);
+  }
+
+  /** Run one poll to completion: a sentinel that sorts last is imported last. */
+  async function scanOnce(): Promise<void> {
+    const sentinelDir = join(projectsDir, 'zzz-sentinel');
+    mkdirSync(sentinelDir, { recursive: true });
+    writeTranscriptWithId(join(sentinelDir, 'sess-sentinel.jsonl'), 'sess-sentinel');
+    vi.advanceTimersByTime(POLL_MS);
+    await waitFor(() => getSession('sess-sentinel') !== undefined, 5000, 10);
+  }
+
+  // The importer recognizes an existing session before parsing when the filename is
+  // the session id, and only after parsing otherwise. Both paths must notice.
+  for (const { path, fileName } of [
+    { path: 'pre-parse', fileName: 'sess-manual.jsonl' },
+    { path: 'post-parse', fileName: 'renamed.jsonl' },
+  ]) {
+    it(`picks up a turn appended between a manual import and the first scan (${path})`, async () => {
+      const file = join(projDir, fileName);
+      writeTranscriptWithId(file, 'sess-manual');
+      await importTranscript(file, { force: true });
+      appendTurn(file, 'sess-manual');
+      assert.notEqual(getSession('sess-manual')?.ended_at, APPENDED_AT, 'precondition: not imported');
+
+      await scanOnce();
+
+      assert.equal(getSession('sess-manual')?.ended_at, APPENDED_AT);
+      assert.equal(
+        getSessionImportCheckpoint('sess-manual')?.last_imported_mtime,
+        statSync(file).mtimeMs,
+      );
+    });
+
+    it(`still picks it up when a non-force import skipped the grown file first (${path})`, async () => {
+      const file = join(projDir, fileName);
+      writeTranscriptWithId(file, 'sess-manual');
+      await importTranscript(file);
+      appendTurn(file, 'sess-manual');
+      const skipped = await importTranscript(file);
+      assert.equal(skipped.skipped, true, 'a plain import still skips existing sessions');
+
+      await scanOnce();
+
+      assert.equal(getSession('sess-manual')?.ended_at, APPENDED_AT);
+    });
+  }
+
+  it('does not re-import an unchanged session', async () => {
+    const file = join(projDir, 'sess-manual.jsonl');
+    writeTranscriptWithId(file, 'sess-manual');
+    await importTranscript(file);
+    const before = eventIds('sess-manual');
+
+    await scanOnce();
+
+    assert.deepEqual(eventIds('sess-manual'), before, 'events must not be rewritten');
+  });
+
+  it('backfills a null stored mtime without re-importing', async () => {
+    const file = join(projDir, 'sess-manual.jsonl');
+    writeTranscriptWithId(file, 'sess-manual');
+    await importTranscript(file);
+    getDb().prepare('UPDATE sessions SET last_imported_mtime = NULL WHERE id = ?').run('sess-manual');
+    const before = eventIds('sess-manual');
+
+    await scanOnce();
+
+    assert.equal(
+      getSessionImportCheckpoint('sess-manual')?.last_imported_mtime,
+      statSync(file).mtimeMs,
+    );
+    assert.deepEqual(eventIds('sess-manual'), before, 'events must not be rewritten');
+  });
+
+  it('does not let a newer, differently named file with the same session id replace the session', async () => {
+    const file = join(projDir, 'sess-manual.jsonl');
+    writeTranscriptWithId(file, 'sess-manual');
+    await importTranscript(file);
+    const storedMtime = getSessionImportCheckpoint('sess-manual')?.last_imported_mtime;
+
+    // Sorts after the real transcript, so its mtime would be the one left behind.
+    const other = join(projDir, 'zz-other.jsonl');
+    writeTranscriptWithId(other, 'sess-manual');
+    appendTurn(other, 'sess-manual');
+
+    await scanOnce();
+
+    assert.equal(getSession('sess-manual')?.transcript_path, file);
+    assert.equal(
+      getSessionImportCheckpoint('sess-manual')?.last_imported_mtime,
+      storedMtime,
+      "another file's mtime must not mark this session as up to date",
+    );
   });
 });
