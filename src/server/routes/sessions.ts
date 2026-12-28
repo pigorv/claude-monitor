@@ -16,7 +16,7 @@ import type { CostParts } from '../../shared/cost.js';
 import { getSession, listSessions, listProjects, getAgentRelationships, getAllAgentToolCalls, getAllAgentTokenTimelines, getLinkedSessions } from '../../db/queries/sessions.js';
 import { getTokenTimeline, getMiniTimeline, getMiniTimelinesForSessions, getTurnCountsForSessions, getMessageMatchesForSessions, getEventCountBySession, getTokenTimelineAnnotations } from '../../db/queries/events.js';
 import { getSessionStats, getToolFrequency, getFileActivity, getPeakParentTokens, getPeakParentTokensForSessions } from '../../db/queries/stats.js';
-import type { SessionFilters } from '../../db/queries/sessions.js';
+import type { SessionFilters, SessionListRow } from '../../db/queries/sessions.js';
 import type { MessageMatch } from '../../shared/types.js';
 import { analyzeCompactions } from '../../analysis/compaction-analysis.js';
 
@@ -49,8 +49,17 @@ function parseStartedWith(raw: string | null): Invocation | undefined {
   }
 }
 
+/**
+ * Canonical UTC ISO string for SQL string comparison. Years past 9999 are capped:
+ * `toISOString()` writes them as `+010000-…`, which sorts below every real timestamp.
+ */
+function toComparableIso(value: string): string {
+  const d = new Date(value);
+  return d.getUTCFullYear() > 9999 ? '9999-12-31T23:59:59.999Z' : d.toISOString();
+}
+
 function sessionToSummary(
-  session: Session,
+  session: SessionListRow,
   miniTimeline?: import('../../shared/types.js').MiniTimelinePoint[],
   peakTokens?: number,
   turnCount?: number,
@@ -81,6 +90,7 @@ function sessionToSummary(
     invocations: parseInvocations(session.invocations),
     started_with: parseStartedWith(session.started_with),
     message_match: messageMatch,
+    ...(session.last_active_in_range != null ? { last_active_in_range: session.last_active_in_range } : {}),
   };
 }
 
@@ -267,6 +277,18 @@ sessions.get('/api/sessions', (c) => {
   if (q('since')) filters.since = q('since');
   if (q('until')) filters.until = q('until');
   if (q('q')) filters.q = q('q');
+  const activeFrom = q('active_from');
+  const activeTo = q('active_to');
+  if (activeFrom || activeTo) {
+    if (!activeFrom || !activeTo || Number.isNaN(Date.parse(activeFrom)) || Number.isNaN(Date.parse(activeTo))) {
+      return c.json({
+        error: 'active_from and active_to must both be ISO 8601 timestamps, e.g. active_from=2026-12-14T00:00:00.000Z&active_to=2026-12-15T00:00:00.000Z',
+      }, 400);
+    }
+    // Normalize so the SQL string comparison against event timestamps sees one format.
+    filters.activeFrom = toComparableIso(activeFrom);
+    filters.activeTo = toComparableIso(activeTo);
+  }
   if (q('sort')) filters.sort = q('sort');
   if (q('order') === 'asc' || q('order') === 'desc') filters.order = q('order') as 'asc' | 'desc';
   if (q('limit')) {

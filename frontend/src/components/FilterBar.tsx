@@ -1,6 +1,8 @@
 import { html } from "htm/preact";
 import type { RefObject } from "preact";
 import { Dropdown } from "./Dropdown";
+import { ActiveRangeFilter } from "./ActiveRangeFilter";
+import type { ActiveRange } from "../lib/active-range";
 import { projectColor } from "../lib/format";
 import type { ProjectInfo } from "../../../src/shared/types";
 import "../styles/filter-bar.css";
@@ -17,6 +19,9 @@ interface FilterBarProps {
 
   modelFilter: string;
   onModelFilter: (v: string) => void;
+
+  activeRange?: ActiveRange | null;
+  onActiveRange?: (r: ActiveRange | null) => void;
 
   sortCol: string;
   sortOrder: string;
@@ -60,6 +65,8 @@ export function FilterBar(props: FilterBarProps) {
     onSelectProject,
     modelFilter,
     onModelFilter,
+    activeRange = null,
+    onActiveRange = () => {},
     sortCol,
     sortOrder,
     onApplySort,
@@ -131,6 +138,11 @@ export function FilterBar(props: FilterBarProps) {
         value=${modelFilter}
         onChange=${onModelFilter}
         triggerSwatch=${modelTriggerSwatch}
+      />
+
+      <${ActiveRangeFilter}
+        value=${activeRange}
+        onChange=${onActiveRange}
       />
 
       <${Dropdown}

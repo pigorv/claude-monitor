@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Press Esc in the session-list search box to instantly clear the search term (and drop it from the URL) while keeping your model, project, and sort selections and leaving focus in the box.
 - End-to-end user-journey test suite (Playwright) covering the core dashboard flows — a `@smoke` subset (empty-state→import, session tab rendering, filter+sort, full-text search) on every pull request, and the full journey set (re-import, session-bundle export, plan↔implementation link navigation, settings persistence) nightly.
 - **Compare 5m / 1h** button on a session's Context tab: estimates whether the main conversation would have cost less on the other cache TTL, and can redraw the chart as if it had been used (needs the session's transcript to still exist).
+- Filter the session list by date of activity with a new **Active** control (Today, Yesterday, Last 7/30 days, or a custom range): a session is listed if it had any activity in the range, even if it started earlier, and each row shows when it was last active in the range. The range is kept in the URL so links can be shared.
 
 ### Fixed
 
