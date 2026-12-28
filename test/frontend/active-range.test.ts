@@ -232,6 +232,10 @@ describe('formatActiveDay', () => {
     assert.equal(formatActiveDay(new Date(2026, 10, 15, 12, 0).toISOString(), NOW), 'Nov 15');
   });
 
+  it('adds the year for days outside the current year', () => {
+    assert.equal(formatActiveDay(new Date(2025, 11, 11, 9, 5).toISOString(), NOW), 'Dec 11, 2025');
+  });
+
   it('handles yesterday across a year boundary', () => {
     assert.equal(formatActiveDay(new Date(2026, 11, 31, 22, 0).toISOString(), new Date(2027, 0, 1, 1, 0)), 'yesterday');
   });

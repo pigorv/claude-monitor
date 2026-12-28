@@ -385,7 +385,7 @@ export function activeRangeQueryParams(
 
 // Mid-sentence phrase for the empty state: "No sessions active <phrase>".
 export function activeRangeEmptyPhrase(r: ActiveRange, now?: Date): string {
-  if (r.kind === "custom") return `in ${activeRangeLabel(r, now)}`;
+  if (r.kind === "custom") return `${r.from === r.to ? "on" : "in"} ${activeRangeLabel(r, now)}`;
   switch (r.preset) {
     case "today":
       return "today";

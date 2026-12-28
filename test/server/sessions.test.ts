@@ -879,6 +879,15 @@ describe('GET /api/sessions: active_from / active_to', () => {
     assert.equal(body.total, 4);
   });
 
+  it('treats an active_to past year 9999 as open-ended', async () => {
+    const to = encodeURIComponent('+010000-01-01T00:00:00.000Z');
+    const res = await app.request(`/api/sessions?active_from=${encodeURIComponent(FROM)}&active_to=${to}`);
+    assert.equal(res.status, 200);
+    const body: SessionListResponse = await res.json();
+    const ids = body.sessions.map((s) => s.id).sort();
+    assert.deepEqual(ids, ['ar-beta', 'ar-content', 'ar-edge', 'ar-in', 'ar-noq', 'ar-span']);
+  });
+
   for (const [label, qs] of [
     ['only active_from', `active_from=${encodeURIComponent(FROM)}`],
     ['only active_to', `active_to=${encodeURIComponent(TO)}`],

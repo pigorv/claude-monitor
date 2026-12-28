@@ -48,6 +48,15 @@ function parseStartedWith(raw: string | null): Invocation | undefined {
   }
 }
 
+/**
+ * Canonical UTC ISO string for SQL string comparison. Years past 9999 are capped:
+ * `toISOString()` writes them as `+010000-…`, which sorts below every real timestamp.
+ */
+function toComparableIso(value: string): string {
+  const d = new Date(value);
+  return d.getUTCFullYear() > 9999 ? '9999-12-31T23:59:59.999Z' : d.toISOString();
+}
+
 function sessionToSummary(
   session: SessionListRow,
   miniTimeline?: import('../../shared/types.js').MiniTimelinePoint[],
@@ -264,8 +273,8 @@ sessions.get('/api/sessions', (c) => {
       }, 400);
     }
     // Normalize so the SQL string comparison against event timestamps sees one format.
-    filters.activeFrom = new Date(activeFrom).toISOString();
-    filters.activeTo = new Date(activeTo).toISOString();
+    filters.activeFrom = toComparableIso(activeFrom);
+    filters.activeTo = toComparableIso(activeTo);
   }
   if (q('sort')) filters.sort = q('sort');
   if (q('order') === 'asc' || q('order') === 'desc') filters.order = q('order') as 'asc' | 'desc';

@@ -51,6 +51,13 @@ function toLocalYmd(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
+/** Dates the custom form opens with: the current custom range, else today (local) for both. */
+export function initialDraft(value: ActiveRange | null, now: Date): { from: string; to: string } {
+  if (value?.kind === "custom") return { from: value.from, to: value.to };
+  const today = toLocalYmd(now);
+  return { from: today, to: today };
+}
+
 function selectedOption(value: ActiveRange | null): string {
   if (!value) return "any";
   return value.kind === "preset" ? value.preset : "custom";
@@ -87,17 +94,22 @@ export function ActiveRangeFilter(props: ActiveRangeFilterProps) {
         close();
       }
     };
+    // On the document, not the root: clicking "Custom range…" or Cancel moves
+    // focus to <body>, where a root-level handler would never see Esc.
+    const keyHandler = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
     document.addEventListener("pointerdown", handler);
-    return () => document.removeEventListener("pointerdown", handler);
+    document.addEventListener("keydown", keyHandler);
+    return () => {
+      document.removeEventListener("pointerdown", handler);
+      document.removeEventListener("keydown", keyHandler);
+    };
   }, [open]);
 
   function toggle() {
     if (open) close();
     else setOpen(true);
-  }
-
-  function handleKeyDown(e: KeyboardEvent) {
-    if (e.key === "Escape") close();
   }
 
   function selectOption(optionValue: string) {
@@ -110,13 +122,7 @@ export function ActiveRangeFilter(props: ActiveRangeFilterProps) {
       setCustomOpen(false);
       return;
     }
-    const v = props.value;
-    if (v && v.kind === "custom") {
-      setDraft({ from: v.from, to: v.to });
-    } else {
-      const today = toLocalYmd(now);
-      setDraft({ from: today, to: today });
-    }
+    setDraft(initialDraft(props.value, now));
     setCustomOpen(true);
   }
 
@@ -150,7 +156,6 @@ export function ActiveRangeFilter(props: ActiveRangeFilterProps) {
     <div
       class=${`dd-root${open ? " dd-open" : ""}${isSet ? " dd-range-set" : ""}`}
       ref=${rootRef}
-      onKeyDown=${handleKeyDown}
     >
       <button
         class="dd-trigger"

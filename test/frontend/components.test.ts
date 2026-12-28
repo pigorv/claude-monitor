@@ -9,7 +9,7 @@ import { AgentTree } from '../../frontend/src/components/AgentTree.js';
 import { groupTimelineItems } from '../../frontend/src/components/Timeline.js';
 import { Dropdown } from '../../frontend/src/components/Dropdown.js';
 import { FilterBar } from '../../frontend/src/components/FilterBar.js';
-import { ActiveRangeFilter, rangeForOption, validateCustomDraft } from '../../frontend/src/components/ActiveRangeFilter.js';
+import { ActiveRangeFilter, initialDraft, rangeForOption, validateCustomDraft } from '../../frontend/src/components/ActiveRangeFilter.js';
 import type { ActiveRange } from '../../frontend/src/lib/active-range.js';
 import { TokenBudgetSummary } from '../../frontend/src/components/TokenBudgetSummary.js';
 import { ExportButton } from '../../frontend/src/components/ExportButton.js';
@@ -1223,6 +1223,29 @@ describe('rangeForOption', () => {
   });
 });
 
+describe('initialDraft', () => {
+  it('starts from the current custom range', () => {
+    assert.deepEqual(
+      initialDraft({ kind: 'custom', from: '2026-11-01', to: '2026-11-07' }, AR_NOW),
+      { from: '2026-11-01', to: '2026-11-07' },
+    );
+  });
+
+  it('starts from the local day, not the UTC day, otherwise', () => {
+    const originalTz = process.env.TZ;
+    process.env.TZ = 'America/New_York';
+    try {
+      const now = new Date('2026-12-15T04:30:00.000Z'); // Dec 14, 11:30pm local
+      const today = { from: '2026-12-14', to: '2026-12-14' };
+      assert.deepEqual(initialDraft(null, now), today);
+      assert.deepEqual(initialDraft({ kind: 'preset', preset: '7d' }, now), today);
+    } finally {
+      if (originalTz === undefined) delete process.env.TZ;
+      else process.env.TZ = originalTz;
+    }
+  });
+});
+
 describe('validateCustomDraft', () => {
   it('requires both dates', () => {
     assert.equal(validateCustomDraft('', '2026-12-01'), 'Pick both dates.');
@@ -1340,16 +1363,17 @@ describe('SessionRow', () => {
   });
 
   it('annotates the rail with last activity and the start when the session began before the range', () => {
-    const lastActive = new Date(2026, 0, 13, 16, 40).toISOString(); // local, so the text holds in any TZ
+    // Local constructors and a past year, so the text holds in any TZ and on any date.
+    const lastActive = new Date(2025, 0, 13, 16, 40).toISOString();
     const s = makeSession({
-      started_at: new Date(2026, 0, 6, 10, 0).toISOString(),
+      started_at: new Date(2025, 0, 6, 10, 0).toISOString(),
       last_active_in_range: lastActive,
     });
-    const out = render(html`<${SessionRow} s=${s} rangeFrom=${new Date(2026, 0, 13)} />`);
+    const out = render(html`<${SessionRow} s=${s} rangeFrom=${new Date(2025, 0, 13)} />`);
     assert.ok(out.includes('class="rail-active"'), 'rail should lead with the active annotation');
     assert.ok(out.includes('class="rail-active-dot"'), 'active annotation should carry the dot');
     const rail = out.match(/<div class="rail-time"[^>]*>([\s\S]*?)<\/div>/);
-    assert.equal(textOf(rail?.[1] ?? ''), 'active Jan 13 4:40pm', 'annotation shows the last-active day and time');
+    assert.equal(textOf(rail?.[1] ?? ''), 'active Jan 13, 2025 4:40pm', 'annotation shows the last-active day and time');
     assert.ok(out.includes('class="rail-started"'), 'started line should show for pre-range starts');
     assert.ok(out.includes('started '), 'started line should read "started …"');
     assert.ok(!out.includes('rail-arrow'), 'started → ended arrow should be replaced');

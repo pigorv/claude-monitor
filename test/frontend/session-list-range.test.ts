@@ -53,9 +53,10 @@ describe('activeRangeEmptyPhrase', () => {
     [{ kind: 'preset', preset: '7d' }, 'in the last 7 days'],
     [{ kind: 'preset', preset: '30d' }, 'in the last 30 days'],
     [{ kind: 'custom', from: '2026-11-01', to: '2026-11-07' }, 'in Nov 1 – Nov 7'],
+    [{ kind: 'custom', from: '2026-11-01', to: '2026-11-01' }, 'on Nov 1'],
   ];
   for (const [r, expected] of cases) {
-    it(`${r.kind === 'preset' ? r.preset : 'custom'} → "${expected}"`, () => {
+    it(`${r.kind === 'preset' ? r.preset : `${r.from}..${r.to}`} → "${expected}"`, () => {
       assert.equal(activeRangeEmptyPhrase(r, NOW), expected);
     });
   }

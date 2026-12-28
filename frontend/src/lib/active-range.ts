@@ -124,12 +124,13 @@ export function presetHint(preset: ActivePreset, now: Date = new Date()): string
 }
 
 // The local calendar day of `iso` relative to `now`, for mid-sentence use
-// ("active yesterday 4:40pm"): "today", "yesterday", otherwise "Dec 11".
+// ("active yesterday 4:40pm"): "today", "yesterday", otherwise "Dec 11",
+// with the year when it isn't the current one ("Dec 11, 2025").
 // Returns "" for an unparseable timestamp.
 export function formatActiveDay(iso: string, now: Date = new Date()): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
   if (sameDay(d, now)) return "today";
   if (sameDay(d, startOfDay(now, -1))) return "yesterday";
-  return monthDay(d);
+  return d.getFullYear() === now.getFullYear() ? monthDay(d) : `${monthDay(d)}, ${d.getFullYear()}`;
 }
