@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { getDb, closeDb } from '../../src/db/index.js';
+import { importTranscript } from '../../src/ingestion/transcript-importer.js';
 import { createApp } from '../../src/server/app.js';
 
 // ── Structural shape fingerprint ────────────────────────────────────────
@@ -319,6 +320,18 @@ describe('API contract: populated DB', () => {
     expect(shapeOf(await res.json())).toMatchSnapshot();
   });
 
+  it('GET /api/sessions/:id/cache-ttl (sess-bare, unavailable)', async () => {
+    const res = await app.request('/api/sessions/sess-bare/cache-ttl');
+    expect(res.status).toBe(200);
+    expect(shapeOf(await res.json())).toMatchSnapshot();
+  });
+
+  it('GET /api/sessions/:id/cache-ttl (404)', async () => {
+    const res = await app.request('/api/sessions/does-not-exist/cache-ttl');
+    expect(res.status).toBe(404);
+    expect(shapeOf(await res.json())).toMatchSnapshot();
+  });
+
   // GET status BEFORE the POST below so it captures the pristine idle shape
   // (startedAt / finishedAt / error all null).
   it('GET /api/reimport/status (idle)', async () => {
@@ -388,6 +401,35 @@ describe('API contract: populated DB', () => {
   it('GET /api/sessions/:id/export (404)', async () => {
     const res = await app.request('/api/sessions/does-not-exist/export');
     expect(res.status).toBe(404);
+    expect(shapeOf(await res.json())).toMatchSnapshot();
+  });
+});
+
+// ── Imported transcript: cache TTL comparison ────────────────────────────
+//
+// The full comparison needs a transcript whose totals match the stored row, so
+// this block imports a fixture instead of using the seed.
+
+describe('API contract: imported transcript', () => {
+  const sessionId = '9f5e3bfd-73b8-4421-9e78-e736180128b4';
+  let tmpDir: string;
+  let app: ReturnType<typeof createApp>;
+
+  beforeAll(async () => {
+    tmpDir = mkdtempSync(join(tmpdir(), 'contract-imported-'));
+    getDb(join(tmpDir, 'test.sqlite'));
+    await importTranscript(join(import.meta.dirname, '../fixtures/subagent', `${sessionId}.jsonl`));
+    app = createApp();
+  });
+
+  afterAll(() => {
+    closeDb();
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('GET /api/sessions/:id/cache-ttl (available)', async () => {
+    const res = await app.request(`/api/sessions/${sessionId}/cache-ttl`);
+    expect(res.status).toBe(200);
     expect(shapeOf(await res.json())).toMatchSnapshot();
   });
 });

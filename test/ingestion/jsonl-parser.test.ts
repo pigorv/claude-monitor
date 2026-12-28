@@ -134,6 +134,7 @@ describe('parseLine', () => {
     assert.ok(msg.usage);
     assert.equal(msg.usage.cache_creation_input_tokens, 150);
     assert.equal(msg.usage.cache_creation_5m_input_tokens, 100);
+    assert.equal(msg.usage.cache_split_inferred, undefined);
     assert.equal(msg.usage.cache_creation_1h_input_tokens, 50);
     // 5m + 1h <= combined total
     assert.ok(
@@ -166,6 +167,7 @@ describe('parseLine', () => {
     assert.ok(msg.usage);
     assert.equal(msg.usage.cache_creation_input_tokens, 80);
     assert.equal(msg.usage.cache_creation_5m_input_tokens, 80);
+    assert.equal(msg.usage.cache_split_inferred, true);
     assert.equal(msg.usage.cache_creation_1h_input_tokens, 0);
   });
 

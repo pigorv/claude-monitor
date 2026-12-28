@@ -1469,6 +1469,201 @@
   padding: 16px 20px;
 }
 
+/* Cache TTL comparison strip, between the card's header and body */
+.ttl-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--color-border-primary);
+}
+
+.ttl-icon {
+  flex-shrink: 0;
+}
+
+.ttl-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  cursor: help;
+}
+
+.ttl-compare-btn {
+  font-size: 12px;
+  padding: 5px 12px;
+}
+
+.ttl-seg {
+  display: inline-flex;
+  flex-shrink: 0;
+  border: 1px solid var(--color-border-secondary);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.ttl-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border: 0;
+  background: var(--color-background-primary);
+  color: var(--color-text-secondary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ttl-seg-btn + .ttl-seg-btn {
+  border-left: 1px solid var(--color-border-secondary);
+}
+
+.ttl-seg-btn:hover {
+  background: var(--color-background-hover);
+  color: var(--color-text-primary);
+}
+
+.ttl-seg-btn.selected {
+  background: var(--color-interactive-selected-bg);
+  color: var(--color-interactive-selected-text);
+  font-weight: 600;
+}
+
+.ttl-seg-btn:disabled {
+  background: var(--color-background-tertiary);
+  color: var(--color-text-secondary);
+  cursor: not-allowed;
+}
+
+/* Inset, because .ttl-seg clips its overflow */
+.ttl-seg-btn:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.ttl-seg-tag {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.ttl-status {
+  display: flex;
+  min-width: 0;
+}
+
+.ttl-note {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.ttl-note .ttl-icon {
+  margin-top: 3px;
+}
+
+.ttl-note b {
+  font-weight: 600;
+}
+
+.ttl-note a {
+  text-decoration: underline;
+}
+
+.ttl-note-amount {
+  font-family: var(--font-mono);
+}
+
+.ttl-note.switch,
+.ttl-note.keep,
+.ttl-note.error {
+  padding: 5px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+}
+
+.ttl-note.switch {
+  background: var(--color-status-completed-bg);
+  color: var(--color-status-completed-text);
+}
+
+.ttl-note.keep {
+  background: var(--color-background-tertiary);
+  border-color: var(--color-border-secondary);
+  color: var(--color-text-primary);
+}
+
+.ttl-note.error {
+  background: var(--color-status-danger-bg);
+  color: var(--color-status-danger-text);
+}
+
+.ttl-note.switch .ttl-note-amount,
+.ttl-note.keep .ttl-note-amount {
+  font-weight: 600;
+}
+
+.ttl-estimate {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  padding: 10px 20px;
+  background: var(--color-background-hover);
+  border-bottom: 1px solid var(--color-border-primary);
+}
+
+.ttl-estimate-tag {
+  padding: 2px 8px;
+  border: 1px dashed var(--color-text-tertiary);
+  border-radius: var(--radius-sm);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.ttl-figure-label {
+  display: block;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--color-text-secondary);
+}
+
+.ttl-figure-value {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ttl-figure-value.actual {
+  font-weight: 500;
+  color: var(--color-text-secondary);
+}
+
+.ttl-estimate-detail {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+@media (max-width: 768px) {
+  .ttl-estimate-detail {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+}
+
 .context-card .chart-container {
   border: none;
   box-shadow: none;
@@ -1523,6 +1718,24 @@
   font-weight: 500;
 }
 
+/* The cache TTL simulation adds entries, so the legend may need a second line */
+.chart-legend.simulated {
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+
+/* Keep the longer legend clear of the warning/danger pills in the top-right corner */
+.chart-container:has(.threshold-badge) .chart-legend.simulated {
+  padding-right: 200px;
+}
+
+@media (max-width: 768px) {
+  .chart-container:has(.threshold-badge) .chart-legend.simulated {
+    padding-top: 36px;
+    padding-right: 0;
+  }
+}
+
 .legend-item {
   display: inline-flex;
   align-items: center;
@@ -1550,6 +1763,20 @@
   width: 14px;
   height: 8px;
   border-radius: 2px;
+}
+
+.legend-dot.legend-dot-dashed {
+  width: 16px;
+  height: 0;
+  border-top: 1px dashed;
+  border-radius: 0;
+}
+
+.legend-dot.legend-dot-marker {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid;
+  border-radius: 50%;
 }
 
 .legend-sep {
@@ -1639,6 +1866,18 @@
   margin-top: 4px;
   color: var(--color-status-danger-text);
   font-weight: 600;
+}
+
+.tt-actual {
+  color: var(--color-text-tertiary);
+}
+
+.tt-sim-title {
+  font-weight: 600;
+}
+
+.tt-sim-cost {
+  color: var(--color-text-secondary);
 }
 
 .tt-event-sep {
