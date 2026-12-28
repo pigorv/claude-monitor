@@ -7,6 +7,14 @@ import { usePersistentState } from "../hooks/usePersistentState";
 import { useInfiniteScroll } from "../hooks/useInfiniteScroll";
 import { updateParams } from "../lib/url-state";
 import { migrateProjectFilterKey } from "../lib/migrate-project-filter";
+import {
+  formatActiveDay,
+  parseActiveToken,
+  serializeActiveRange,
+  resolveActiveRange,
+  activeRangeLabel,
+} from "../lib/active-range";
+import type { ActiveRange } from "../lib/active-range";
 import { projectColor, formatTokenCount } from "../lib/format";
 import { ctxLevel } from "../lib/ctx";
 import { modelClass, modelLabel, modelVersion, isOneMSonnet } from "../lib/model-meta";
@@ -163,7 +171,7 @@ export function renderSnippet(snip: string): unknown[] {
   return nodes;
 }
 
-export function SessionRow({ s }: { s: SessionSummary }) {
+export function SessionRow({ s, rangeFrom }: { s: SessionSummary; rangeFrom?: Date }) {
   const summary = (s.summary ?? "").trim();
   const startedName = s.started_with?.name;
   // The started-with pill carries the slash-command/skill name on the title
@@ -197,7 +205,14 @@ export function SessionRow({ s }: { s: SessionSummary }) {
   const endedDate = new Date(startMs + dur);
   const rel = formatRelative(s.started_at);
   const clock = formatClock(endedDate);
-  const timeTitle = `Started ${s.started_at}\nEnded ${isNaN(endedDate.getTime()) ? "—" : endedDate.toISOString()}`;
+  const activeIso = s.last_active_in_range;
+  const timeTitle =
+    `Started ${s.started_at}\nEnded ${isNaN(endedDate.getTime()) ? "—" : endedDate.toISOString()}` +
+    (activeIso ? `\nLast active in range ${activeIso}` : "");
+  // With an Active range set, the rail leads with the last activity inside the
+  // range; the start time only shows when the session began before the range.
+  const startedBeforeRange =
+    !!activeIso && rangeFrom != null && startMs < rangeFrom.getTime();
 
   const cost = s.cost_estimate_usd != null && s.cost_estimate_usd > 0
     ? `$${s.cost_estimate_usd.toFixed(2)}`
@@ -248,8 +263,15 @@ export function SessionRow({ s }: { s: SessionSummary }) {
       </div>
       <div class="srow-rail">
         <div class="rail-time" title=${timeTitle}>
-          ${rel} <span class="rail-arrow">→</span> ${clock}
+          ${activeIso
+            ? html`<span class="rail-active"
+                ><span class="rail-active-dot" aria-hidden="true"></span>active ${formatActiveDay(activeIso)} ${formatClock(new Date(activeIso))}</span
+              >`
+            : html`${rel} <span class="rail-arrow">→</span> ${clock}`}
         </div>
+        ${startedBeforeRange
+          ? html`<div class="rail-started">started ${rel}</div>`
+          : null}
         <div class="rail-model">${html`<${ModelPill} s=${s} />`}</div>
         <div class="rail-cost">
           ${formatDuration(s.duration_ms)}${cost
@@ -331,6 +353,76 @@ interface StatsData {
   sessions_today?: number;
 }
 
+// ── Active date range ───────────────────────────────────────────────
+
+// URL params cleared by "Clear filters". `active` is URL-only (never in
+// localStorage), so dropping it here is all that's needed to clear the range.
+export const RESET_FILTER_PARAMS = {
+  model: null,
+  q: null,
+  project: null,
+  sort: null,
+  order: null,
+  active: null,
+} as const;
+
+// Write the Active range to the URL (replace semantics). Null → "Any time".
+// Deliberately not persisted in localStorage: a fresh visit starts on Any time.
+export function setActiveRange(r: ActiveRange | null): void {
+  updateParams({ active: r ? serializeActiveRange(r) : null }, "replace");
+}
+
+// `active_from` / `active_to` query params for /api/sessions: local-midnight
+// bounds of the range as ISO strings. No range → neither param.
+export function activeRangeQueryParams(
+  r: ActiveRange | null,
+  now?: Date,
+): { active_from?: string; active_to?: string } {
+  if (!r) return {};
+  const { from, to } = resolveActiveRange(r, now);
+  return { active_from: from.toISOString(), active_to: to.toISOString() };
+}
+
+// Mid-sentence phrase for the empty state: "No sessions active <phrase>".
+export function activeRangeEmptyPhrase(r: ActiveRange, now?: Date): string {
+  if (r.kind === "custom") return `${r.from === r.to ? "on" : "in"} ${activeRangeLabel(r, now)}`;
+  switch (r.preset) {
+    case "today":
+      return "today";
+    case "yesterday":
+      return "yesterday";
+    case "7d":
+      return "in the last 7 days";
+    case "30d":
+      return "in the last 30 days";
+  }
+}
+
+export function EmptyRangeState({
+  range,
+  query,
+  filtered = false,
+  onClear,
+}: {
+  range: ActiveRange;
+  query: string;
+  /** A model or project filter is also narrowing the list. */
+  filtered?: boolean;
+  onClear: () => void;
+}) {
+  const criteria = [query && `“${query}”`, filtered && "your other filters"].filter(Boolean);
+  return html`
+    <div class="empty-range">
+      <div class="empty-range-title">
+        No sessions active ${activeRangeEmptyPhrase(range)}${criteria.length > 0 ? ` match ${criteria.join(" and ")}` : ""}
+      </div>
+      <div class="empty-range-actions">
+        <button class="btn btn-secondary" onClick=${onClear}>Any time</button>
+      </div>
+    </div>
+  `;
+}
+
 // ── Component ───────────────────────────────────────────────────────
 
 export function SessionList({ params }: { params: URLSearchParams }) {
@@ -345,6 +437,10 @@ export function SessionList({ params }: { params: URLSearchParams }) {
   const urlSort = params.get("sort");
   const urlOrder = params.get("order");
   const urlQ = params.get("q") ?? "";
+  // Active range is URL-only (Tier 1) — no localStorage preference.
+  const activeRange = parseActiveToken(params.get("active"));
+  // Stable string key for effect deps (the parsed object is new every render).
+  const activeToken = activeRange ? serializeActiveRange(activeRange) : "";
 
   const chipFilter: ChipFilter = (urlModel && VALID_CHIPS.includes(urlModel as ChipFilter))
     ? (urlModel as ChipFilter)
@@ -434,10 +530,7 @@ export function SessionList({ params }: { params: URLSearchParams }) {
     setModelPref("all");
     setProjectPref(null);
     setSortPref(DEFAULT_SORT);
-    updateParams(
-      { model: null, q: null, project: null, sort: null, order: null },
-      "replace",
-    );
+    updateParams(RESET_FILTER_PARAMS, "replace");
   }
 
   // Adapter functions — bridge FilterBar's string types to typed enums
@@ -472,7 +565,7 @@ export function SessionList({ params }: { params: URLSearchParams }) {
     setTotal(0);
     setEndOfList(false);
     setLoadError(null);
-  }, [chipFilter, debouncedQuery, selectedProject, sortCol, sortOrder]);
+  }, [chipFilter, debouncedQuery, selectedProject, sortCol, sortOrder, activeToken]);
 
   // Build filter params from chip
   function buildParams(): Record<string, string | number | undefined> {
@@ -485,6 +578,7 @@ export function SessionList({ params }: { params: URLSearchParams }) {
 
     if (debouncedQuery) queryParams.q = debouncedQuery;
     if (selectedProject) queryParams.project_path = selectedProject;
+    Object.assign(queryParams, activeRangeQueryParams(activeRange));
 
     switch (chipFilter) {
       case "fable":
@@ -534,7 +628,7 @@ export function SessionList({ params }: { params: URLSearchParams }) {
       });
 
     return () => { cancelled = true; };
-  }, [chipFilter, debouncedQuery, selectedProject, sortCol, sortOrder, offset, retryNonce]);
+  }, [chipFilter, debouncedQuery, selectedProject, sortCol, sortOrder, activeToken, offset, retryNonce]);
 
   const hasMore = !endOfList && sessions.length < total;
   const loadMore = useCallback(() => {
@@ -577,7 +671,11 @@ export function SessionList({ params }: { params: URLSearchParams }) {
     || searchQuery !== ""
     || selectedProject != null
     || sortCol !== DEFAULT_SORT.col
-    || sortOrder !== DEFAULT_SORT.order;
+    || sortOrder !== DEFAULT_SORT.order
+    || activeRange != null;
+
+  // Start of the Active range, for the row rail's "started …" annotation.
+  const rangeFrom = activeRange ? resolveActiveRange(activeRange).from : undefined;
 
   return html`
     <div class="page">
@@ -625,11 +723,20 @@ export function SessionList({ params }: { params: URLSearchParams }) {
         loading=${loading}
         hasActiveFilters=${hasActiveFilters}
         onResetFilters=${resetFilters}
+        activeRange=${activeRange}
+        onActiveRange=${setActiveRange}
       />
 
       ${loading && sessions.length === 0 && html`<div class="status-text">Loading sessions...</div>`}
       ${loadError && sessions.length === 0 && html`<div class="error-text">${loadError}</div>`}
-      ${!loading && !loadError && total === 0 && html`<div class="status-text">No sessions found.</div>`}
+      ${!loading && !loadError && total === 0 && (activeRange
+        ? html`<${EmptyRangeState}
+            range=${activeRange}
+            query=${debouncedQuery}
+            filtered=${chipFilter !== "all" || selectedProject != null}
+            onClear=${() => setActiveRange(null)}
+          />`
+        : html`<div class="status-text">No sessions found.</div>`)}
 
       ${sessions.length > 0 && html`
         <div class="session-list">
@@ -649,7 +756,7 @@ export function SessionList({ params }: { params: URLSearchParams }) {
                   `;
                 }
               }
-              return html`${header}<${SessionRow} s=${s} />`;
+              return html`${header}<${SessionRow} s=${s} rangeFrom=${rangeFrom} />`;
             });
           })()}
           <div class="infinite-sentinel" ref=${sentinelRef}>

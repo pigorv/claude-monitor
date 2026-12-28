@@ -157,6 +157,115 @@
   display: inline-block;
 }
 
+/* "Active" date-range filter (ActiveRangeFilter.tsx) */
+.dd-trigger .dd-prefix {
+  color: var(--color-text-tertiary);
+  font-weight: 500;
+}
+
+.dd-trigger .cal {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  opacity: 0.75;
+}
+
+/* A set range keeps selected-state colours, including while open (this rule
+   follows `.dd-root.dd-open .dd-trigger` at equal specificity, so it wins). */
+.dd-root.dd-range-set .dd-trigger {
+  border-color: var(--color-interactive-selected-border);
+  background: var(--color-interactive-selected-bg);
+  color: var(--color-interactive-selected-text);
+  font-weight: 600;
+}
+
+.dd-root.dd-range-set .dd-trigger .dd-prefix {
+  color: inherit;
+  opacity: 0.7;
+}
+
+.dd-popover.range {
+  min-width: 252px;
+  max-height: none;
+}
+
+.dd-divider {
+  height: 1px;
+  background: var(--color-border-primary);
+  margin: 4px 2px;
+}
+
+.range-custom {
+  padding: 8px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.range-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.range-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.range-field label {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--color-text-tertiary);
+}
+
+.range-field input {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding: 6px 8px;
+  border: 1px solid var(--color-border-primary);
+  border-radius: var(--radius-sm);
+  background: var(--color-background-secondary);
+  color: var(--color-text-primary);
+  outline: none;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.range-field input:focus {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 8%, transparent);
+}
+
+.range-field input.invalid {
+  border-color: var(--color-status-danger-text);
+}
+
+.range-hint {
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+}
+
+.range-hint.err {
+  color: var(--color-status-danger-text);
+}
+
+.range-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* Compact buttons scoped to the range form; the global .btn stays as-is. */
+.range-actions .btn {
+  font-size: 12px;
+  padding: 5px 12px;
+}
+
 /* Result-count badge */
 .filter-bar-count {
   font-size: 11px;
