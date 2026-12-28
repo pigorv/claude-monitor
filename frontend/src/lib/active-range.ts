@@ -38,6 +38,11 @@ function parseLocalDate(s: string): Date | null {
   return date;
 }
 
+/** True for a `YYYY-MM-DD` string that `parseActiveToken` accepts as a range end. */
+export function isCalendarDate(s: string): boolean {
+  return parseLocalDate(s) !== null;
+}
+
 function startOfDay(d: Date, offsetDays = 0): Date {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() + offsetDays);
 }

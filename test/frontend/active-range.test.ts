@@ -1,4 +1,4 @@
-import { describe, it } from 'vitest';
+import { describe, it, beforeEach, afterEach } from 'vitest';
 import assert from 'node:assert/strict';
 import {
   parseActiveToken,
@@ -127,6 +127,44 @@ describe('resolveActiveRange', () => {
   it('defaults now to the current time', () => {
     const r = resolveActiveRange(preset('today'));
     assert.ok(inRange(r, new Date()));
+  });
+});
+
+// CI runs in UTC, where local and UTC days coincide and DST never happens, so
+// pin a zone to catch UTC getters or fixed 24h day arithmetic.
+describe('local days in a DST zone (America/New_York)', () => {
+  let originalTz: string | undefined;
+  beforeEach(() => {
+    originalTz = process.env.TZ;
+    process.env.TZ = 'America/New_York';
+  });
+  afterEach(() => {
+    if (originalTz === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTz;
+  });
+
+  const bounds = (r: ActiveRange, now?: Date) => {
+    const { from, to } = resolveActiveRange(r, now);
+    return [from.toISOString(), to.toISOString()];
+  };
+  const custom = (day: string): ActiveRange => ({ kind: 'custom', from: day, to: day });
+
+  it('covers the 25h fall-back day and the 23h spring-forward day', () => {
+    assert.deepEqual(bounds(custom('2026-11-01')), ['2026-11-01T04:00:00.000Z', '2026-11-02T05:00:00.000Z']);
+    assert.deepEqual(bounds(custom('2026-03-08')), ['2026-03-08T05:00:00.000Z', '2026-03-09T04:00:00.000Z']);
+  });
+
+  it('resolves presets from the local day, across a DST change', () => {
+    const now = new Date('2026-11-04T03:00:00.000Z'); // Nov 3, 10pm local
+    assert.deepEqual(bounds({ kind: 'preset', preset: 'today' }, now), ['2026-11-03T05:00:00.000Z', '2026-11-04T05:00:00.000Z']);
+    assert.deepEqual(bounds({ kind: 'preset', preset: '7d' }, now), ['2026-10-28T04:00:00.000Z', '2026-11-04T05:00:00.000Z']);
+  });
+
+  it('formats days in local time', () => {
+    const now = new Date('2026-11-04T03:00:00.000Z');
+    assert.equal(formatActiveDay('2026-11-04T01:00:00.000Z', now), 'today');
+    assert.equal(formatActiveDay('2026-11-03T04:30:00.000Z', now), 'yesterday');
+    assert.equal(presetHint('today', now), 'Nov 3');
   });
 });
 

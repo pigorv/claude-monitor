@@ -141,15 +141,15 @@ const SESSION_LIST_COLUMNS = `
 
 /**
  * Activity-range filter: the session has at least one event with
- * `@activeFrom <= timestamp < @activeTo`. The cheap start/end pre-filter prunes
- * sessions that cannot overlap the range before the EXISTS probe; a NULL
- * `ended_at` always passes it, so a still-open session that started before the
- * range is not dropped. The bound is half-open because timestamps
+ * `@activeFrom <= timestamp < @activeTo`. The cheap `started_at` pre-filter
+ * prunes sessions that began after the range. Don't add the mirror check on
+ * `ended_at`: it is the parent transcript's last message, and sub-agent events
+ * can be later than that. The bound is half-open because timestamps
  * compare as strings: a stamp without milliseconds (`…23:59:59Z`) sorts after
  * `…23:59:59.999Z`, but below the next midnight. Expects the outer `sessions`
  * table aliased `s`; the EXISTS probe uses `idx_events_session_time`.
  */
-const ACTIVE_RANGE_CONDITION = `(ended_at IS NULL OR ended_at >= @activeFrom) AND started_at < @activeTo
+const ACTIVE_RANGE_CONDITION = `started_at < @activeTo
   AND EXISTS (SELECT 1 FROM events e WHERE e.session_id = s.id
               AND e.timestamp >= @activeFrom AND e.timestamp < @activeTo)`;
 

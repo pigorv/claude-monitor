@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "preact/hooks";
 import { html } from "htm/preact";
 import {
   activeRangeLabel,
+  isCalendarDate,
   presetHint,
   type ActivePreset,
   type ActiveRange,
@@ -22,6 +23,7 @@ const PRESET_OPTIONS: { value: ActivePreset; label: string }[] = [
 const PRESET_VALUES: readonly string[] = PRESET_OPTIONS.map((o) => o.value);
 
 export const ERR_EMPTY = "Pick both dates.";
+export const ERR_INVALID = "Enter a full 4-digit year, e.g. 2026.";
 export const ERR_REVERSED = "“To” is before “From”.";
 
 /** Maps a popover option value to the range it selects: "any" → null, preset token → preset. */
@@ -35,6 +37,8 @@ export function rangeForOption(value: string): ActiveRange | null {
 /** Validates a custom From/To draft (`YYYY-MM-DD`); returns the error message, or null when valid. */
 export function validateCustomDraft(from: string, to: string): string | null {
   if (!from || !to) return ERR_EMPTY;
+  // Typing "26" as the year gives "0026-…", which the URL parser rejects.
+  if (!isCalendarDate(from) || !isCalendarDate(to)) return ERR_INVALID;
   // Zero-padded ISO dates compare correctly as strings.
   if (to < from) return ERR_REVERSED;
   return null;
@@ -126,8 +130,9 @@ export function ActiveRangeFilter(props: ActiveRangeFilterProps) {
   const label = props.value ? activeRangeLabel(props.value, now) : "Any time";
   const selected = selectedOption(props.value);
   const error = customOpen ? validateCustomDraft(draft.from, draft.to) : null;
-  const fromInvalid = error != null && (error === ERR_EMPTY ? !draft.from : false);
-  const toInvalid = error != null && (error === ERR_EMPTY ? !draft.to : true);
+  // Empty and malformed dates mark their own field; a reversed range marks "To".
+  const fromInvalid = error != null && !isCalendarDate(draft.from);
+  const toInvalid = error != null && (error === ERR_REVERSED || !isCalendarDate(draft.to));
 
   const option = (value: string, text: string, trailing?: string) => html`
     <div

@@ -118,6 +118,11 @@ describe('listSessions activity range (activeFrom/activeTo)', () => {
     seed({ id: 'open-ended', started_at: '2025-03-09T00:00:00.000Z', ended_at: null, status: 'active' }, [
       '2025-03-10T08:00:00.000Z',
     ]);
+    // Sub-agent still working after the parent's last message (ended_at) → in.
+    seed({ id: 'agent-late', started_at: '2025-03-09T20:00:00.000Z', ended_at: '2025-03-09T23:50:00.000Z' }, [
+      '2025-03-09T23:50:00.000Z',
+      { timestamp: '2025-03-10T02:00:00.000Z', agent_id: 'agent-x' },
+    ]);
     // Event exactly at activeFrom → in (inclusive lower bound).
     seed({ id: 'at-from', started_at: '2025-03-09T00:00:00.000Z', ended_at: '2025-03-10T00:30:00.000Z' }, [
       '2025-03-10T00:00:00.000Z',
@@ -156,7 +161,7 @@ describe('listSessions activity range (activeFrom/activeTo)', () => {
     vi.restoreAllMocks();
   });
 
-  const IN_RANGE = ['at-from', 'edge-before-to', 'long-active', 'meta-in', 'no-ms', 'open-ended', 'worktree-in'];
+  const IN_RANGE = ['agent-late', 'at-from', 'edge-before-to', 'long-active', 'meta-in', 'no-ms', 'open-ended', 'worktree-in'];
 
   it('returns exactly the sessions with an event in [activeFrom, activeTo)', () => {
     const result = listSessions({ ...RANGE, limit: 1000 });
@@ -182,6 +187,11 @@ describe('listSessions activity range (activeFrom/activeTo)', () => {
     assert.ok(ids(RANGE).includes('open-ended'));
   });
 
+  it('keeps a session whose only in-range event is a sub-agent event after ended_at', () => {
+    const row = listSessions({ ...RANGE, limit: 1000 }).sessions.find((s) => s.id === 'agent-late');
+    assert.equal(row?.last_active_in_range, '2025-03-10T02:00:00.000Z');
+  });
+
   it('sets last_active_in_range to the latest in-range event timestamp', () => {
     const byId = new Map(listSessions({ ...RANGE, limit: 1000 }).sessions.map((s) => [s.id, s]));
     assert.equal(byId.get('long-active')!.last_active_in_range, '2025-03-10T15:00:00.000Z');
@@ -193,7 +203,7 @@ describe('listSessions activity range (activeFrom/activeTo)', () => {
   it('omits last_active_in_range when no range (or only one bound) is set', () => {
     for (const filters of [{}, { activeFrom: RANGE.activeFrom }, { activeTo: RANGE.activeTo }]) {
       const { sessions, total } = listSessions({ ...filters, limit: 1000 });
-      assert.equal(total, 13, 'no range filter applied');
+      assert.equal(total, 14, 'no range filter applied');
       for (const s of sessions) {
         assert.equal(s.last_active_in_range, undefined);
         assert.ok(!('last_active_in_range' in s));

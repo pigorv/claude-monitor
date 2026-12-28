@@ -1193,6 +1193,16 @@ describe('ActiveRangeFilter', () => {
     assert.ok(/id="active-range-to"[^>]*class="invalid"|class="invalid"[^>]*id="active-range-to"/.test(out), 'To input is marked invalid');
   });
 
+  it('disables Apply and marks the field when a year is not 4 digits', () => {
+    const out = render(html`<${ActiveRangeFilter} value=${null} onChange=${() => {}} now=${AR_NOW}
+      defaultOpen=${true} defaultCustomOpen=${true} defaultDraft=${{ from: '0026-12-01', to: '2026-12-07' }} />`);
+    assert.ok(/\bdisabled\b/.test(applyButtonOf(out)), 'Apply is disabled');
+    assert.ok(out.includes('Enter a full 4-digit year'), 'invalid-year message renders');
+    const invalid = (out.match(/<input[^>]*>/g) ?? []).filter((i) => i.includes('class="invalid"'));
+    assert.equal(invalid.length, 1, 'only one input is marked invalid');
+    assert.ok(invalid[0].includes('id="active-range-from"'), 'From input is marked invalid');
+  });
+
   it('disables Apply with an inline error when a field is empty', () => {
     const out = render(html`<${ActiveRangeFilter} value=${null} onChange=${() => {}} now=${AR_NOW}
       defaultOpen=${true} defaultCustomOpen=${true} defaultDraft=${{ from: '2026-12-07', to: '' }} />`);
@@ -1222,6 +1232,12 @@ describe('validateCustomDraft', () => {
 
   it('rejects To before From', () => {
     assert.equal(validateCustomDraft('2026-12-07', '2026-12-01'), '“To” is before “From”.');
+  });
+
+  it('rejects years the URL token parser cannot read', () => {
+    for (const [from, to] of [['0026-12-01', '2026-12-07'], ['2026-12-01', '0026-12-07'], ['2026-12-01', '12026-12-07']]) {
+      assert.equal(validateCustomDraft(from, to), 'Enter a full 4-digit year, e.g. 2026.', `${from}..${to}`);
+    }
   });
 
   it('accepts a forward range and a single day', () => {
@@ -1324,19 +1340,21 @@ describe('SessionRow', () => {
   });
 
   it('annotates the rail with last activity and the start when the session began before the range', () => {
+    const lastActive = new Date(2026, 0, 13, 16, 40).toISOString(); // local, so the text holds in any TZ
     const s = makeSession({
-      started_at: '2026-12-06T10:00:00Z',
-      last_active_in_range: '2026-12-13T16:40:00.000Z',
+      started_at: new Date(2026, 0, 6, 10, 0).toISOString(),
+      last_active_in_range: lastActive,
     });
-    const out = render(html`<${SessionRow} s=${s} rangeFrom=${new Date('2026-12-13T00:00:00Z')} />`);
+    const out = render(html`<${SessionRow} s=${s} rangeFrom=${new Date(2026, 0, 13)} />`);
     assert.ok(out.includes('class="rail-active"'), 'rail should lead with the active annotation');
     assert.ok(out.includes('class="rail-active-dot"'), 'active annotation should carry the dot');
-    assert.ok(out.includes('active '), 'active annotation should read "active …"');
+    const rail = out.match(/<div class="rail-time"[^>]*>([\s\S]*?)<\/div>/);
+    assert.equal(textOf(rail?.[1] ?? ''), 'active Jan 13 4:40pm', 'annotation shows the last-active day and time');
     assert.ok(out.includes('class="rail-started"'), 'started line should show for pre-range starts');
     assert.ok(out.includes('started '), 'started line should read "started …"');
     assert.ok(!out.includes('rail-arrow'), 'started → ended arrow should be replaced');
     assert.ok(
-      out.includes('Last active in range 2026-12-13T16:40:00.000Z'),
+      out.includes(`Last active in range ${lastActive}`),
       'tooltip should include the last-active timestamp',
     );
   });

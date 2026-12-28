@@ -83,6 +83,17 @@ describe('EmptyRangeState', () => {
     assert.match(out, /No sessions active today match “migration”/);
   });
 
+  it('says other filters apply when a model or project filter is set', () => {
+    const view = (query: string) => render(html`<${EmptyRangeState}
+      range=${{ kind: 'preset', preset: 'today' }}
+      query=${query}
+      filtered=${true}
+      onClear=${() => {}}
+    />`);
+    assert.match(view(''), /No sessions active today match your other filters/);
+    assert.match(view('migration'), /No sessions active today match “migration” and your other filters/);
+  });
+
   it('wires the button to onClear', () => {
     let cleared = 0;
     const vnode = EmptyRangeState({

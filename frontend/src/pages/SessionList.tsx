@@ -401,16 +401,20 @@ export function activeRangeEmptyPhrase(r: ActiveRange, now?: Date): string {
 export function EmptyRangeState({
   range,
   query,
+  filtered = false,
   onClear,
 }: {
   range: ActiveRange;
   query: string;
+  /** A model or project filter is also narrowing the list. */
+  filtered?: boolean;
   onClear: () => void;
 }) {
+  const criteria = [query && `“${query}”`, filtered && "your other filters"].filter(Boolean);
   return html`
     <div class="empty-range">
       <div class="empty-range-title">
-        No sessions active ${activeRangeEmptyPhrase(range)}${query ? ` match “${query}”` : ""}
+        No sessions active ${activeRangeEmptyPhrase(range)}${criteria.length > 0 ? ` match ${criteria.join(" and ")}` : ""}
       </div>
       <div class="empty-range-actions">
         <button class="btn btn-secondary" onClick=${onClear}>Any time</button>
@@ -729,6 +733,7 @@ export function SessionList({ params }: { params: URLSearchParams }) {
         ? html`<${EmptyRangeState}
             range=${activeRange}
             query=${debouncedQuery}
+            filtered=${chipFilter !== "all" || selectedProject != null}
             onClear=${() => setActiveRange(null)}
           />`
         : html`<div class="status-text">No sessions found.</div>`)}
