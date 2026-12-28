@@ -65,8 +65,8 @@ function unavailableNote(reason: CacheTtlUnavailableReason | undefined) {
       return infoNote("Nothing to compare", "this session didn't write to the cache");
     case "totals_mismatch":
       return infoNote(
-        "Can't estimate the other TTL",
-        html`the transcript no longer matches the imported data. Re-import from <a href="#/settings">Settings</a> and try again`,
+        "Can't compare yet",
+        html`the transcript has changed since it was imported. If this session is still running, try again in about 15 seconds. Otherwise re-import from <a href="#/settings">Settings</a>`,
       );
     default:
       return null;
@@ -144,12 +144,16 @@ function ttlSwitch(
   `;
 }
 
+/**
+ * Counts only the pauses the TTLs disagree on. "Additional", because the chart
+ * also marks the pauses that outlived both.
+ */
 function pauseSummary(result: CacheTtlComparison, simulated: CacheTtl): string {
   const marker = simulated === "5m" ? "expired" : "kept";
   const n = result.turns.filter((t) => t.marker === marker).length;
   const count = n === 0 ? "No" : String(n);
   return simulated === "5m"
-    ? `${count} ${n === 1 ? "pause" : "pauses"} would have outlived the cache`
+    ? `${count} additional ${n === 1 ? "pause" : "pauses"} would have outlived the cache`
     : `${count} ${n === 1 ? "expiry" : "expiries"} avoided`;
 }
 
@@ -200,7 +204,8 @@ interface CacheTtlStripProps {
 /**
  * Cache TTL comparison strip (presentational only — no fetching). Starts as a
  * button; once there is a result, it becomes a 5m/1h switch with a verdict,
- * plus a row of estimated costs while the other TTL is selected.
+ * plus a row of estimated costs while the other TTL is selected. The button
+ * stays when the transcript is ahead of its import, so it can be pressed again.
  */
 export function CacheTtlStrip({
   transcriptExists,
@@ -216,6 +221,8 @@ export function CacheTtlStrip({
   const usable = compared?.status === "ok";
   const actual = compared?.actual_ttl ?? null;
   const shown = usable ? (selected ?? actual) : actual;
+  // An active session is briefly ahead of its import, so this one can be retried
+  const retryable = compared?.reason === "totals_mismatch";
 
   let status: unknown = null;
   if (expired) status = expiredNote();
@@ -226,7 +233,7 @@ export function CacheTtlStrip({
     <div class="ttl-strip">
       <span class="ttl-label" title=${HELP}>Cache TTL ${icon("info")}</span>
       <span id="ttl-help" hidden>${HELP}</span>
-      ${compared
+      ${compared && !retryable
         ? ttlSwitch(compared, shown, onSelect)
         : html`
             <button

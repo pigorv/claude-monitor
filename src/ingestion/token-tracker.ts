@@ -9,12 +9,21 @@ export interface TokenSnapshot {
   timestamp: string;
   /** First transcript line of the message. In memory only, never stored. */
   started_at: string;
+  /**
+   * When the request was sent: the last user or tool-result line before the
+   * message, else `started_at`. In memory only, never stored.
+   */
+  requested_at: string;
+  /** Model that answered, or null when the transcript doesn't say. */
+  model: string | null;
   input_tokens: number;
   output_tokens: number;
   cache_read_tokens: number;
   cache_write_tokens: number;
   cache_write_5m_tokens: number;
   cache_write_1h_tokens: number;
+  /** The 5m/1h split is the parser's guess, not recorded in the transcript. */
+  cache_split_inferred: boolean;
   context_pct: number;
   is_compaction: boolean;
 }
@@ -83,14 +92,30 @@ export function dedupeByMessageId(messages: TranscriptMessage[]): TranscriptMess
   return messages.filter((m, i) => !m.messageId || lastIndexById.get(m.messageId) === i);
 }
 
-/** Map each assistant messageId to the timestamp of its FIRST line. */
-function firstTimestampByMessageId(messages: TranscriptMessage[]): Map<string, string> {
-  const firstById = new Map<string, string>();
+interface MessageTimes {
+  started_at: string;
+  requested_at: string;
+}
+
+/**
+ * When each assistant message was requested and when its FIRST line was
+ * written. Keyed by messageId, or by the line itself when it has none.
+ */
+function assistantMessageTimes(
+  messages: TranscriptMessage[],
+): Map<string | TranscriptMessage, MessageTimes> {
+  const times = new Map<string | TranscriptMessage, MessageTimes>();
+  // Last user line since the previous assistant message started.
+  let lastUserAt: string | null = null;
   for (const m of messages) {
-    if (m.type !== 'assistant' || !m.messageId) continue;
-    if (!firstById.has(m.messageId)) firstById.set(m.messageId, m.timestamp);
+    if (m.type === 'user') lastUserAt = m.timestamp;
+    if (m.type !== 'assistant') continue;
+    const key = m.messageId ?? m;
+    if (times.has(key)) continue;
+    times.set(key, { started_at: m.timestamp, requested_at: lastUserAt ?? m.timestamp });
+    lastUserAt = null;
   }
-  return firstById;
+  return times;
 }
 
 /**
@@ -105,7 +130,7 @@ export function buildTokenSnapshots(
   let prevInputTokens = 0;
 
   const deduped = dedupeByMessageId(messages);
-  const startedAtById = firstTimestampByMessageId(messages);
+  const timesByMessage = assistantMessageTimes(messages);
 
   for (const msg of deduped) {
     if (msg.type !== 'assistant' || !msg.usage) continue;
@@ -135,15 +160,20 @@ export function buildTokenSnapshots(
       effectiveContextTokens > 0 &&
       effectiveContextTokens < prevInputTokens * (1 - COMPACTION_DROP_THRESHOLD);
 
+    const times = timesByMessage.get(msg.messageId ?? msg);
+
     snapshots.push({
       timestamp: msg.timestamp,
-      started_at: (msg.messageId && startedAtById.get(msg.messageId)) || msg.timestamp,
+      started_at: times?.started_at ?? msg.timestamp,
+      requested_at: times?.requested_at ?? msg.timestamp,
+      model: msg.model ?? null,
       input_tokens: inputTokens,
       output_tokens: outputTokens,
       cache_read_tokens: cacheRead,
       cache_write_tokens: cacheWrite,
       cache_write_5m_tokens: cacheWrite5m,
       cache_write_1h_tokens: cacheWrite1h,
+      cache_split_inferred: msg.usage.cache_split_inferred ?? false,
       context_pct: estimateContextPct(effectiveContextTokens, resolvedModel),
       is_compaction: isCompaction,
     });

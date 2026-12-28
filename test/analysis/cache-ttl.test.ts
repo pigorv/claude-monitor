@@ -24,18 +24,22 @@ interface TurnOpts {
   write: number;
   ttl?: CacheTtl | null; // null = write without a 5m/1h split
   compaction?: boolean;
+  model?: string;
 }
 
-function turn({ at, read, write, ttl = '1h', compaction = false }: TurnOpts): TokenSnapshot {
+function turn({ at, read, write, ttl = '1h', compaction = false, model = MODEL }: TurnOpts): TokenSnapshot {
   return {
+    requested_at: iso(at),
     started_at: iso(at),
     timestamp: iso(at + 2_000),
+    model,
     input_tokens: 10,
     output_tokens: 100,
     cache_read_tokens: read,
     cache_write_tokens: write,
     cache_write_5m_tokens: ttl === '5m' ? write : 0,
     cache_write_1h_tokens: ttl === '1h' ? write : 0,
+    cache_split_inferred: false,
     context_pct: 0,
     is_compaction: compaction,
   };
@@ -62,15 +66,20 @@ describe('replayTurns: simulating 5m', () => {
     turn({ at: 0, read: 10_000, write: 40_000 }),
     turn({ at: gap, read: 50_000, write: 1_000 }),
   ];
+  // The cache is gone after the pause: the second turn reads little more than the prefix.
+  const missed = (gap: number): TokenSnapshot[] => [
+    turn({ at: 0, read: 10_000, write: 40_000 }),
+    turn({ at: gap, read: 10_100, write: 40_900 }),
+  ];
 
   for (const { name, gap, zone } of EDGES) {
     it(`gap ${name}: ${zone}`, () => {
-      const { parts, turns } = replayTurns(session(gap), '5m', MODEL);
+      const { parts, turns } = replayTurns((zone === 'both' ? missed : session)(gap), '5m', MODEL);
       const moved = zone === 'between' ? 40_000 : 0;
       assert.deepEqual(parts, {
         freshInput: 20,
-        cacheRead: 60_000 - moved,
-        cacheWrite5m: 41_000 + moved,
+        cacheRead: (zone === 'both' ? 20_100 : 60_000) - moved,
+        cacheWrite5m: (zone === 'both' ? 80_900 : 41_000) + moved,
         cacheWrite1h: 0,
         cacheWriteDefault: 0,
         output: 200,
@@ -99,10 +108,18 @@ describe('replayTurns: simulating 5m', () => {
   });
 
   it('describes an expired_both turn: nothing moved, writes repriced', () => {
-    const { turns } = replayTurns(session(2 * HOUR), '5m', MODEL);
-    assert.equal(turns[0].simulated_cache_read, 50_000);
+    const { turns } = replayTurns(missed(2 * HOUR), '5m', MODEL);
+    assert.equal(turns[0].simulated_cache_read, 10_100);
     assert.equal(turns[0].tokens_moved, 0);
-    assertClose(turns[0].cost_delta, -0.00375);
+    // 40.9K written at $6.25 instead of $10.
+    assertClose(turns[0].cost_delta, -0.153375);
+  });
+
+  it('expires a cache that was read back in full, even if the pause measures over 1 h', () => {
+    const { parts, turns } = replayTurns(session(HOUR + MIN), '5m', MODEL);
+    assert.deepEqual(turns.map((t) => [t.marker, t.tokens_moved]), [['expired', 40_000]]);
+    assert.equal(parts.cacheRead, 20_000);
+    assert.equal(parts.cacheWrite5m, 81_000);
   });
 
   for (const read of [9_000, 10_000]) {
@@ -227,7 +244,57 @@ describe('replayTurns: both directions', () => {
     assert.deepEqual(turns, []);
   });
 
-  it('measures the gap between first lines, not from the last line of the previous turn', () => {
+  it("ends the gap at the turn's request, not at its slow first line", () => {
+    const slow = turn({ at: 8 * MIN, read: 50_000, write: 1_000 });
+    slow.requested_at = iso(4 * MIN);
+    const { turns } = replayTurns([turn({ at: 0, read: 10_000, write: 40_000 }), slow], '5m', MODEL);
+    assert.deepEqual(turns, []);
+  });
+
+  it('does not blame a pause for the miss of a model switch', () => {
+    const { parts, turns } = replayTurns(
+      [
+        turn({ at: 0, read: 10_000, write: 90_000, ttl: '5m' }),
+        turn({ at: 10 * MIN, read: 0, write: 101_000, ttl: '5m', model: 'claude-sonnet-4-6' }),
+      ],
+      '1h',
+      MODEL,
+    );
+    assert.deepEqual(turns, []);
+    assert.equal(parts.cacheRead, 10_000);
+    assert.equal(parts.cacheWrite1h, 191_000);
+  });
+
+  it('measures the pause from the last turn on the same model', () => {
+    const { turns } = replayTurns(
+      [
+        turn({ at: 0, read: 10_000, write: 40_000, ttl: '5m' }),
+        turn({ at: 8 * MIN, read: 0, write: 51_000, ttl: '5m', model: 'claude-sonnet-4-6' }),
+        turn({ at: 10 * MIN, read: 10_000, write: 42_000, ttl: '5m' }),
+      ],
+      '1h',
+      MODEL,
+    );
+    assert.deepEqual(
+      turns.map((t) => [t.prev_started_at, t.gap_ms, t.marker, t.tokens_moved]),
+      [[iso(0), 10 * MIN, 'kept', 40_000]],
+    );
+  });
+
+  it('forgets the other models at a compaction', () => {
+    const { turns } = replayTurns(
+      [
+        turn({ at: 0, read: 10_000, write: 90_000, ttl: '5m' }),
+        turn({ at: MIN, read: 0, write: 20_000, ttl: '5m', model: 'claude-sonnet-4-6', compaction: true }),
+        turn({ at: 10 * MIN, read: 10_000, write: 12_000, ttl: '5m' }),
+      ],
+      '1h',
+      MODEL,
+    );
+    assert.deepEqual(turns, []);
+  });
+
+  it('starts the gap at the first line of the previous turn, not at its last', () => {
     const slow = turn({ at: 0, read: 10_000, write: 40_000 });
     slow.timestamp = iso(4 * MIN);
     const { turns } = replayTurns([slow, turn({ at: 6 * MIN, read: 50_000, write: 1_000 })], '5m', MODEL);
@@ -394,6 +461,13 @@ describe('compareCacheTtl: unavailable', () => {
     assert.deepEqual(compare(snapshots), unavailable('ttl_unknown'));
   });
 
+  it('ttl_unknown when the parser had to assume the split', async () => {
+    const fixture = join(import.meta.dirname, '../fixtures/happy/sample-session.jsonl');
+    const snapshots = buildTokenSnapshots((await parseTranscriptWithTitle(fixture)).messages, MODEL);
+    assert.ok(snapshots.some((s) => s.cache_write_5m_tokens > 0));
+    assert.deepEqual(compare(snapshots), unavailable('ttl_unknown'));
+  });
+
   it('ttl_unknown when one write has only a partial split', () => {
     const partial = turn({ at: MIN, read: 50_000, write: 1_000 });
     partial.cache_write_1h_tokens = 999;
@@ -456,6 +530,21 @@ describe('compareCacheTtl: actual TTL', () => {
       assert.equal(result.simulated_cost, costBreakdown(MODEL, other.parts)?.total);
     });
   }
+});
+
+describe('compareCacheTtl: mixed TTLs across a pause', () => {
+  it('expires the reads of a mostly-1h conversation on 5m', () => {
+    const result = compare([
+      turn({ at: 0, read: 10_000, write: 40_000 }),
+      turn({ at: MIN, read: 50_000, write: 10_000, ttl: '5m' }),
+      turn({ at: 11 * MIN, read: 50_000, write: 11_000 }),
+    ]);
+    assert.equal(result.actual_ttl, '1h');
+    assert.equal(result.mixed, true);
+    assert.deepEqual(result.turns.map((t) => [t.marker, t.tokens_moved]), [['expired', 40_000]]);
+    // 40K moved from $0.50 to $6.25, 51K written at $6.25 instead of $10.
+    assert.equal(result.diff, 0.03875);
+  });
 });
 
 describe('compareCacheTtl: session totals', () => {

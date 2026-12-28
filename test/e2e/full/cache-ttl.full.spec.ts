@@ -114,7 +114,7 @@ test.describe('cache TTL comparison', () => {
       '$8.22',
       '−$0.78 (−10%)',
     ]);
-    await expect(estimate).toContainText('1 pause would have outlived the cache');
+    await expect(estimate).toContainText('1 additional pause would have outlived the cache');
     await expect(legend).toHaveText([
       'Context %',
       'Cache read (simulated 5m)',

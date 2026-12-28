@@ -43,7 +43,9 @@ export function compareCacheTtl(input: CacheTtlInput): CacheTtlComparison {
 
   const { cacheWrite5m, cacheWrite1h, cacheWriteDefault } = used;
   if (cacheWrite5m + cacheWrite1h + cacheWriteDefault === 0) return unavailable('no_cache_writes');
-  if (cacheWriteDefault > 0) return unavailable('ttl_unknown');
+  if (cacheWriteDefault > 0 || snapshots.some((s) => s.cache_split_inferred)) {
+    return unavailable('ttl_unknown');
+  }
 
   const actualTtl: CacheTtl = cacheWrite5m > cacheWrite1h ? '5m' : '1h';
   const mixed = cacheWrite5m > 0 && cacheWrite1h > 0;
@@ -139,8 +141,10 @@ export interface CacheTtlReplay {
  * Replay a conversation as if every cache write had used `ttl`.
  *
  * A pause of exactly 5 min or 1 h still hits the cache, and every request
- * resets the TTL. Compaction turns and the first turn are only repriced: their
- * cache misses aren't caused by a pause.
+ * resets the TTL. Each model has its own cache, so a pause runs from the last
+ * turn on the same model. The first turn, compaction turns and a model's first
+ * turn (at the start or since a compaction) are only repriced: their cache
+ * misses aren't caused by a pause.
  */
 export function replayTurns(
   snapshots: TokenSnapshot[],
@@ -154,14 +158,18 @@ export function replayTurns(
 
   const parts = emptyParts();
   const turns: CacheTtlTurn[] = [];
+  const lastTurnByModel = new Map<string | null, TokenSnapshot>();
 
-  snapshots.forEach((turn, i) => {
-    const prev = i > 0 && !turn.is_compaction ? snapshots[i - 1] : null;
-    const gapMs = prev ? Date.parse(turn.started_at) - Date.parse(prev.started_at) : 0;
+  for (const turn of snapshots) {
+    // A compaction rewrites the conversation, so no model's cache matches it.
+    if (turn.is_compaction) lastTurnByModel.clear();
+    const prev = lastTurnByModel.get(turn.model);
+    lastTurnByModel.set(turn.model, turn);
+    const gapMs = prev ? Date.parse(turn.requested_at) - Date.parse(prev.started_at) : 0;
 
     let marker: CacheTtlMarker | null = null;
     let moved = 0;
-    if (gapMs > ONE_HOUR_MS) {
+    if (prev && gapMs > ONE_HOUR_MS && !(ttl === '5m' && readBackAll(prev, turn))) {
       marker = 'expired_both';
     } else if (prev && gapMs > FIVE_MINUTES_MS && !alreadyOnTtl) {
       moved = ttl === '5m'
@@ -186,7 +194,7 @@ export function replayTurns(
         cost_delta: costDelta(model, actualParts(turn), simulated),
       });
     }
-  });
+  }
 
   return { parts, turns };
 }
@@ -204,6 +212,14 @@ function wroteOnlyWith(snapshots: TokenSnapshot[], ttl: CacheTtl): boolean {
     onTtl += ttl === '5m' ? s.cache_write_5m_tokens : s.cache_write_1h_tokens;
   }
   return total > 0 && onTtl === total;
+}
+
+/**
+ * True when this turn read everything the previous turn had left in the cache.
+ * The cache was still there then, even if the pause measures just over 1 h.
+ */
+function readBackAll(prev: TokenSnapshot, turn: TokenSnapshot): boolean {
+  return turn.cache_read_tokens >= prev.cache_read_tokens + prev.cache_write_tokens;
 }
 
 /** Tokens this turn rewrote that the previous turn had left in the cache. */

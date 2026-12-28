@@ -270,7 +270,7 @@ describe('CacheTtlStrip estimate row', () => {
     expect(row).toContain('Simulated 5m~$9.51');
     expect(row).toContain('Actual 1h$8.10');
     expect(row).toContain('Difference+$1.41 (+17%)');
-    expect(row).toContain('8 pauses would have outlived the cache · sub-agents $0.64 as billed');
+    expect(row).toContain('8 additional pauses would have outlived the cache · sub-agents $0.64 as billed');
   });
 
   it('shows a saving as negative', () => {
@@ -287,8 +287,8 @@ describe('CacheTtlStrip estimate row', () => {
   });
 
   it('uses the singular for one pause', () => {
-    expect(estimate({ ...KEEP, turns: turns('expired', 1) })).toContain('1 pause would have outlived the cache');
-    expect(estimate({ ...KEEP, turns: [] })).toContain('No pauses would have outlived the cache');
+    expect(estimate({ ...KEEP, turns: turns('expired', 1) })).toContain('1 additional pause would have outlived the cache');
+    expect(estimate({ ...KEEP, turns: [] })).toContain('No additional pauses would have outlived the cache');
   });
 
   it('leaves out sub-agents that cost nothing', () => {
@@ -321,27 +321,31 @@ describe('CacheTtlStrip without a usable verdict', () => {
     expect(out).not.toMatch(/re-?import/i);
   });
 
-  it('totals_mismatch disables the switch, labels the actual TTL and suggests a re-import', () => {
-    const out = strip({
-      result: { ...UNAVAILABLE, reason: 'totals_mismatch', actual_ttl: '1h' },
-      selected: '5m',
-    });
-    expect(radio(out, '5m')).toContain('disabled');
-    expect(radio(out, '1h')).toContain('disabled');
-    expect(radio(out, '1h')).toContain('aria-checked="true"');
-    expect(text(out)).toContain('5m1h actual');
+  it('totals_mismatch keeps the button, so an active session can be compared again', () => {
+    const onCompare = vi.fn();
+    const overrides = {
+      result: { ...UNAVAILABLE, reason: 'totals_mismatch' as const, actual_ttl: '1h' as const },
+      onCompare,
+    };
+    const out = strip(overrides);
+    expect(compareButton(out)).not.toBe('');
+    expect(compareButton(out)).not.toContain('disabled');
+    expect(out).not.toContain('radiogroup');
     expect(statusText(out)).toBe(
-      "Can't estimate the other TTL: the transcript no longer matches the imported data. Re-import from Settings and try again",
+      "Can't compare yet: the transcript has changed since it was imported. If this session is still running, try again in about 15 seconds. Otherwise re-import from Settings",
     );
     expect(out).toContain('href="#/settings"');
     expect(out).not.toContain('ttl-estimate');
+
+    findProps(CacheTtlStrip(props(overrides)), (p) => p.class?.includes('ttl-compare-btn')).onClick();
+    expect(onCompare).toHaveBeenCalledOnce();
   });
 
   it('keeps the switch working without costs when the model has no price', () => {
     const out = strip({ result: UNPRICED, selected: '5m' });
     expect(out).not.toContain('disabled');
     expect(statusText(out)).toBe('No price for this model: the chart can be simulated, but not the cost');
-    expect(text(out)).toContain('Estimate8 pauses would have outlived the cache');
+    expect(text(out)).toContain('Estimate8 additional pauses would have outlived the cache');
     expect(text(out)).not.toContain('$');
   });
 });

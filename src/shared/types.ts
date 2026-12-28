@@ -137,6 +137,8 @@ export interface UsageInfo {
   cache_creation_input_tokens?: number;
   cache_creation_5m_input_tokens?: number;
   cache_creation_1h_input_tokens?: number;
+  /** The transcript recorded no 5m/1h split; the parser assumed 5m. */
+  cache_split_inferred?: boolean;
 }
 
 export interface ThinkingBlock {
@@ -372,7 +374,7 @@ export type CacheTtl = '5m' | '1h';
 /**
  * What a pause did to a turn's cache in the simulation: `expired` = reads became
  * writes (5m), `kept` = writes became reads (1h), `expired_both` = the pause was
- * over 1h, so neither TTL would have kept the cache.
+ * over 1h and the cache was gone, so neither TTL would have kept it.
  */
 export type CacheTtlMarker = 'expired' | 'kept' | 'expired_both';
 
@@ -385,8 +387,8 @@ export type CacheTtlVerdict = 'switch' | 'keep' | 'no_difference';
 export interface CacheTtlTurn {
   started_at: string;                  // first transcript line of the message
   ended_at: string;                    // last transcript line of the message
-  prev_started_at: string;
-  gap_ms: number;                      // prev_started_at → started_at
+  prev_started_at: string;             // previous turn on the same model
+  gap_ms: number;                      // prev_started_at → this turn's request
   marker: CacheTtlMarker;
   simulated_cache_read: number;
   tokens_moved: number;                // 0 for expired_both

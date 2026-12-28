@@ -236,6 +236,33 @@ describe('buildTokenSnapshots', () => {
     );
   });
 
+  it('takes requested_at from the last user line before the message', () => {
+    const line = (timestamp: string, messageId: string): TranscriptMessage => ({
+      ...assistantMsg({ timestamp, input_tokens: 1000, output_tokens: 10, model: 'claude-opus-4-8' }),
+      messageId,
+    });
+    const snapshots = buildTokenSnapshots([
+      userMsg('2026-01-01T00:00:00Z'),
+      userMsg('2026-01-01T00:00:01Z'),
+      line('2026-01-01T00:04:00Z', 'msg-1'),
+      // Tool results between the lines of one message, the last one after it
+      userMsg('2026-01-01T00:04:01Z'),
+      line('2026-01-01T00:04:02Z', 'msg-1'),
+      userMsg('2026-01-01T00:04:03Z'),
+      line('2026-01-01T00:08:00Z', 'msg-2'),
+      // No user line since msg-2 started, so its own first line is the best guess
+      line('2026-01-01T00:09:00Z', 'msg-3'),
+    ]);
+    assert.deepEqual(
+      snapshots.map((s) => [s.requested_at, s.started_at, s.model]),
+      [
+        ['2026-01-01T00:00:01Z', '2026-01-01T00:04:00Z', 'claude-opus-4-8'],
+        ['2026-01-01T00:04:03Z', '2026-01-01T00:08:00Z', 'claude-opus-4-8'],
+        ['2026-01-01T00:09:00Z', '2026-01-01T00:09:00Z', 'claude-opus-4-8'],
+      ],
+    );
+  });
+
   it('uses the own timestamp for started_at when a message has no messageId (Behavior #4)', () => {
     const snapshots = buildTokenSnapshots([
       assistantMsg({ timestamp: '2026-01-01T00:00:00Z', input_tokens: 1000, output_tokens: 10 }),
