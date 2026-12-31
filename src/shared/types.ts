@@ -43,6 +43,11 @@ export interface Session {
   // analysis pass via UPDATE, not part of the import insert payload (mirrors
   // last_imported_mtime below).
   cost_estimate_usd?: number | null;
+  // Model replies in the main conversation (sub-agents excluded). Null until the
+  // session is imported by a version that counts them. Optional: written via the
+  // same UPDATE as cost_estimate_usd. Not the list's `turn_count`, which counts
+  // user messages.
+  assistant_response_count?: number | null;
   peak_context_pct: number | null;
   compaction_count: number;
   tool_call_count: number;

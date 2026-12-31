@@ -5,6 +5,7 @@ import {
   estimateContextPct,
   buildTokenSnapshots,
   computeAggregates,
+  countAssistantResponses,
   dedupeByMessageId,
 } from '../../src/ingestion/token-tracker.js';
 import { SONNET_1M_THRESHOLDS } from '../../src/shared/constants.js';
@@ -412,5 +413,56 @@ describe('dedupeByMessageId', () => {
 
     const kept = dedupeByMessageId(messages).map((m) => m.uuid);
     assert.deepEqual(kept, ['n1', 'x2', 'n2', 'y2', 'n3']);
+  });
+});
+
+// ── countAssistantResponses ────────────────────────────────────────
+
+describe('countAssistantResponses', () => {
+  it('returns 0 when the model never answered', () => {
+    assert.equal(countAssistantResponses([]), 0);
+    assert.equal(countAssistantResponses([userMsg('2026-01-01T00:00:00Z')]), 0);
+  });
+
+  it('counts replies, not user messages or tool results', () => {
+    const messages = [
+      userMsg('2026-01-01T00:00:00Z'),
+      assistantMsg({ timestamp: '2026-01-01T00:01:00Z', input_tokens: 100, output_tokens: 10 }),
+      userMsg('2026-01-01T00:02:00Z'),
+      assistantMsg({ timestamp: '2026-01-01T00:03:00Z', input_tokens: 200, output_tokens: 20 }),
+      userMsg('2026-01-01T00:04:00Z'),
+    ];
+    assert.equal(countAssistantResponses(messages), 2);
+  });
+
+  it('counts a reply streamed over several lines once', () => {
+    const line = (timestamp: string, messageId: string) => ({
+      ...assistantMsg({ timestamp, input_tokens: 100, output_tokens: 10 }),
+      messageId,
+    });
+    const messages = [
+      line('2026-01-01T00:01:00Z', 'msg-a'),
+      line('2026-01-01T00:01:01Z', 'msg-a'),
+      line('2026-01-01T00:01:02Z', 'msg-a'),
+      line('2026-01-01T00:02:00Z', 'msg-b'),
+    ];
+    assert.equal(countAssistantResponses(messages), 2);
+  });
+
+  it('skips zero-usage entries that Claude Code writes itself', () => {
+    const messages = [
+      assistantMsg({ timestamp: '2026-01-01T00:01:00Z', input_tokens: 100, output_tokens: 10 }),
+      assistantMsg({ timestamp: '2026-01-01T00:02:00Z', input_tokens: 0, output_tokens: 0, model: '<synthetic>' }),
+    ];
+    assert.equal(countAssistantResponses(messages), 1);
+  });
+
+  it('counts a reply served entirely from cache, and one with no usage recorded', () => {
+    const cached = assistantMsg({ timestamp: '2026-01-01T00:01:00Z', input_tokens: 0, output_tokens: 0, cache_read: 500 });
+    const noUsage: TranscriptMessage = {
+      ...assistantMsg({ timestamp: '2026-01-01T00:02:00Z', input_tokens: 0, output_tokens: 0 }),
+      usage: undefined,
+    };
+    assert.equal(countAssistantResponses([cached, noUsage]), 2);
   });
 });

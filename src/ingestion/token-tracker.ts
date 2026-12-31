@@ -92,6 +92,27 @@ export function dedupeByMessageId(messages: TranscriptMessage[]): TranscriptMess
   return messages.filter((m, i) => !m.messageId || lastIndexById.get(m.messageId) === i);
 }
 
+/**
+ * How many times the model answered in these messages: one per assistant
+ * message, however many transcript lines it was streamed over. Every reply
+ * counts, so a prompt answered through three tool calls adds up to four. Entries
+ * whose usage is all zeros are skipped: Claude Code writes those itself (API
+ * errors, "No response requested."), so the model didn't answer.
+ */
+export function countAssistantResponses(messages: TranscriptMessage[]): number {
+  return dedupeByMessageId(messages).filter((m) => {
+    if (m.type !== 'assistant') return false;
+    if (!m.usage) return true;
+    return (
+      m.usage.input_tokens +
+        m.usage.output_tokens +
+        (m.usage.cache_read_input_tokens ?? 0) +
+        (m.usage.cache_creation_input_tokens ?? 0) >
+      0
+    );
+  }).length;
+}
+
 interface MessageTimes {
   started_at: string;
   requested_at: string;
