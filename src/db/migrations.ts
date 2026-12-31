@@ -462,6 +462,15 @@ function migration018ImportCheckpoint(db: Database.Database): void {
   }
 }
 
+// Adds the number of model replies in the main conversation. Nullable with no
+// DEFAULT and no backfill: the count needs the transcript's message ids, which
+// aren't stored, so NULL means "not counted yet" until the session is re-imported.
+function migration019AssistantResponseCount(db: Database.Database): void {
+  if (!tableHasColumn(db, 'sessions', 'assistant_response_count')) {
+    db.exec('ALTER TABLE sessions ADD COLUMN assistant_response_count INTEGER');
+  }
+}
+
 const MIGRATIONS: Migration[] = [
   { id: 1, name: '001-initial', sql: INITIAL_SCHEMA },
   { id: 2, name: '002-agent-efficiency', sql: MIGRATION_002_AGENT_EFFICIENCY },
@@ -481,6 +490,7 @@ const MIGRATIONS: Migration[] = [
   { id: 16, name: '016-cache-write-split', run: migration016CacheWriteSplit },
   { id: 17, name: '017-cost-and-agent-model', run: migration017CostAndAgentModel },
   { id: 18, name: '018-import-checkpoint', run: migration018ImportCheckpoint },
+  { id: 19, name: '019-assistant-response-count', run: migration019AssistantResponseCount },
 ];
 
 /** Id of the last migration in the chain. Used by the snapshot fixture

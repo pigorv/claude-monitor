@@ -10,7 +10,7 @@ import * as logger from '../shared/logger.js';
 import type { Event, Invocation, Session, TranscriptMessage } from '../shared/types.js';
 import { parseTranscript, parseTranscriptWithTitle } from './jsonl-parser.js';
 import { extractAllEvents, mergeToolCallEvents, assignAgentIds, type ParsedEvent } from './thinking-extractor.js';
-import { buildTokenSnapshots, computeAggregates, estimateContextPct, dedupeByMessageId, type TokenSnapshot } from './token-tracker.js';
+import { buildTokenSnapshots, computeAggregates, countAssistantResponses, estimateContextPct, dedupeByMessageId, type TokenSnapshot } from './token-tracker.js';
 import { generateSessionSummary } from '../analysis/session-summary.js';
 import { computeAgentEfficiency, inferExecutionModes, analyzeAgentFileReads } from '../analysis/agent-efficiency.js';
 import { getAllAgentTokenTimelines, updateAgentRelationship } from '../db/queries/sessions.js';
@@ -442,7 +442,8 @@ export async function importTranscript(
   }));
 
   const cost = sessionCostUsd(model, parentParts, agentParts);
-  db.prepare('UPDATE sessions SET cost_estimate_usd = ? WHERE id = ?').run(cost, sessionId);
+  db.prepare('UPDATE sessions SET cost_estimate_usd = ?, assistant_response_count = ? WHERE id = ?')
+    .run(cost, countAssistantResponses(messages), sessionId);
 
   // Detect and link plan↔implementation session pairs
   const firstUserMsg = messages.find((m) => m.type === 'user');
