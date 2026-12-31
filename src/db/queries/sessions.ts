@@ -318,8 +318,9 @@ export function sessionExists(id: string): boolean {
 }
 
 /**
- * Record the transcript file's mtime at the time of a successful (or skipped-as-
- * already-present) import. The watcher seeds from these values on startup.
+ * Record the mtime of the transcript file version that was imported (or, for a
+ * session that has none stored, the mtime seen when its import was skipped). The
+ * watcher seeds from these values on startup.
  */
 export function setSessionImportedMtime(id: string, mtimeMs: number): void {
   const db = getDb();

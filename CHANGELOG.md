@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Open in Terminal now shows a failed open's error message inline next to the button (persisting until your next attempt) instead of hiding it in a hover-only tooltip.
+- Turns added to a session right after it was imported with Re-import or `claude-monitor import` are now picked up by auto-import instead of staying missing until the transcript changed again.
 
 ## [0.8.0] - 2026-07-24
 

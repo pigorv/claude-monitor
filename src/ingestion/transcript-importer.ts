@@ -3,7 +3,7 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import type Database from 'better-sqlite3';
 import { getDb } from '../db/connection.js';
 import { deleteEventsBySession, insertEvents } from '../db/queries/events.js';
-import { sessionExists, upsertSession, setSessionImportedMtime, setSessionImportCheckpoint, getSessionImportCheckpoint } from '../db/queries/sessions.js';
+import { getSession, sessionExists, upsertSession, setSessionImportedMtime, setSessionImportCheckpoint, getSessionImportCheckpoint } from '../db/queries/sessions.js';
 import { CONFIG } from '../shared/constants.js';
 import { captureCheckpoint, validatePrefix } from './transcript-checkpoint.js';
 import * as logger from '../shared/logger.js';
@@ -55,11 +55,13 @@ export interface ImportResult {
 
 /**
  * Import a single JSONL transcript file into the database.
- * Returns the import result. Skips if the session already exists (idempotent).
+ * Returns the import result. Skips if the session already exists (idempotent),
+ * unless `force` is set, or `reimportIfStale` is set and the session's own file is
+ * newer than the version last imported — then it re-imports as if forced.
  */
 export async function importTranscript(
   filePath: string,
-  options: { force?: boolean; incremental?: boolean } = {},
+  options: { force?: boolean; incremental?: boolean; reimportIfStale?: boolean } = {},
 ): Promise<ImportResult> {
   // Detect subagent transcripts — these should not be imported as standalone sessions.
   // They are imported as child events when their parent session is processed.
@@ -95,12 +97,24 @@ export async function importTranscript(
   // carries a sessionId, so for the common case (filename === sessionId) we can
   // decide here. The post-parse sessionExists guard below remains the fallback
   // for files whose embedded sessionId differs from the filename.
-  if (!options.force) {
+  let force = Boolean(options.force);
+  if (!force) {
     const candidateId = basename(filePath, '.jsonl');
     if (candidateId && sessionExists(candidateId)) {
-      if (fileMtimeMs !== null) setSessionImportedMtime(candidateId, fileMtimeMs);
-      logger.debug('Session already imported, skipping (pre-parse)', { sessionId: candidateId, filePath });
-      return { sessionId: candidateId, eventCount: 0, skipped: true };
+      // A copy of the transcript in another project directory has the same filename,
+      // so check the path too: only the file the session was imported from may
+      // replace it, unless that file is gone (e.g. the project directory was moved).
+      const importedFrom = getSession(candidateId)?.transcript_path;
+      const mayReplace =
+        importedFrom != null &&
+        (resolve(importedFrom) === resolve(filePath) || !existsSync(importedFrom));
+      if (options.reimportIfStale && mayReplace && isNewerThanLastImport(candidateId, fileMtimeMs)) {
+        force = true;
+      } else {
+        backfillImportedMtime(candidateId, fileMtimeMs);
+        logger.debug('Session already imported, skipping (pre-parse)', { sessionId: candidateId, filePath });
+        return { sessionId: candidateId, eventCount: 0, skipped: true };
+      }
     }
   }
 
@@ -122,13 +136,19 @@ export async function importTranscript(
   }
 
   // Check idempotency
-  if (!options.force && sessionExists(sessionId)) {
-    // Record the mtime even when skipping so the watcher can seed from it on the
-    // next startup and avoid re-parsing this already-imported session (lazy
-    // backfill for sessions imported before last_imported_mtime existed).
-    if (fileMtimeMs !== null) setSessionImportedMtime(sessionId, fileMtimeMs);
-    logger.debug('Session already imported, skipping', { sessionId, filePath });
-    return { sessionId, eventCount: 0, skipped: true };
+  if (!force && sessionExists(sessionId)) {
+    // Here the filename doesn't name the session, so this may be a different file
+    // that merely carries the same embedded sessionId. Only the file the session
+    // was imported from may replace it.
+    const importedFrom = getSession(sessionId)?.transcript_path;
+    const isSourceFile = importedFrom != null && resolve(importedFrom) === resolve(filePath);
+    if (options.reimportIfStale && isSourceFile && isNewerThanLastImport(sessionId, fileMtimeMs)) {
+      force = true;
+    } else {
+      backfillImportedMtime(sessionId, fileMtimeMs);
+      logger.debug('Session already imported, skipping', { sessionId, filePath });
+      return { sessionId, eventCount: 0, skipped: true };
+    }
   }
 
   // Extract events from messages, merge tool start/end, and assign agent IDs
@@ -219,10 +239,10 @@ export async function importTranscript(
   // instead of rewriting the whole session. `force` is REQUIRED: the self-heal
   // fallback wipes all events (including shifted sub-agent rows) and relies on
   // the subsequent force-re-import to restore sub-agents, so incremental without
-  // force could strand them. The one production caller (the watcher) already
-  // ties incremental === force; this guard makes the coupling impossible to break.
+  // force could strand them. The one production caller (the watcher) always
+  // passes incremental and relies on this guard to ignore it on a first import.
   const attemptIncremental =
-    Boolean(options.incremental) && Boolean(options.force) && CONFIG.incrementalImport;
+    Boolean(options.incremental) && force && CONFIG.incrementalImport;
   const db = getDb();
 
   // Compute the incremental plan from READS before opening the write transaction.
@@ -285,7 +305,7 @@ export async function importTranscript(
       // self-heal only needs to guarantee the parent block.
       healed = verifyAndHealParentRows(db, sessionId, plan.newParentCount, eventRecords);
     } else {
-      if (options.force) {
+      if (force) {
         db.prepare('DELETE FROM agent_relationships WHERE parent_session_id = ?').run(sessionId);
         db.prepare('DELETE FROM session_links WHERE source_session_id = ? OR target_session_id = ?').run(sessionId, sessionId);
       }
@@ -304,7 +324,7 @@ export async function importTranscript(
   const writeElapsedMs = Date.now() - writeStartMs;
 
   // After importing the parent, discover and import subagent transcripts
-  const subagentEventCount = await importSubagentTranscripts(sessionId, filePath, { force: options.force });
+  const subagentEventCount = await importSubagentTranscripts(sessionId, filePath, { force });
 
     // Compute agent efficiency metrics (second pass, after all data is inserted —
     // including subagent transcripts, so the per-agent token timelines are populated)
@@ -494,6 +514,24 @@ export async function importTranscript(
   });
 
   return { sessionId, eventCount: totalEvents, skipped: false };
+}
+
+/** True when the file changed after the version of it that was last imported. */
+function isNewerThanLastImport(sessionId: string, fileMtimeMs: number | null): boolean {
+  const stored = getSessionImportCheckpoint(sessionId)?.last_imported_mtime ?? null;
+  return stored !== null && fileMtimeMs !== null && fileMtimeMs > stored;
+}
+
+/**
+ * Lazy backfill for sessions imported before last_imported_mtime existed, so the
+ * watcher can seed from it on the next startup instead of re-parsing. A stored
+ * mtime is never overwritten on a skip: nothing was imported, so advancing it
+ * would mark content we never read as up to date.
+ */
+function backfillImportedMtime(sessionId: string, fileMtimeMs: number | null): void {
+  if (fileMtimeMs === null) return;
+  const stored = getSessionImportCheckpoint(sessionId)?.last_imported_mtime ?? null;
+  if (stored === null) setSessionImportedMtime(sessionId, fileMtimeMs);
 }
 
 /**
