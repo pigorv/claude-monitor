@@ -42,7 +42,7 @@ export function AgentGroup({ agentId, sessionId, agent, events: propEvents, sess
   useEffect(() => {
     if (!expanded || propEvents || lazyEvents || loadingEvents) return;
     setLoadingEvents(true);
-    fetchEvents(sessionId, { agent_id: agentId, limit: 500 })
+    fetchEvents(sessionId, { agent_id: agentId, include_thinking: "true", limit: 500 })
       .then((res) => { setLazyEvents(res.events); setLoadingEvents(false); })
       .catch(() => setLoadingEvents(false));
   }, [expanded, sessionId, agentId, propEvents, lazyEvents, loadingEvents]);
