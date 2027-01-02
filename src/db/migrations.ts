@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3';
 import { INITIAL_SCHEMA } from './schema.js';
-import { sessionCostUsd } from '../shared/cost.js';
+import { repriceSessions } from '../analysis/reprice.js';
 import * as logger from '../shared/logger.js';
 
 /** Either raw SQL or an imperative function. Function form lets a migration
@@ -360,90 +360,7 @@ function migration017CostAndAgentModel(db: Database.Database): void {
 // Guarded by `WHERE cost_estimate_usd IS NULL` so it never overwrites an
 // import-computed value and is safe to re-run.
 function backfillSessionCost(db: Database.Database): void {
-  // Needs the full sessions aggregate schema. Real DBs always have it (it's in
-  // INITIAL_SCHEMA + migrations 016/017), but the isolated per-migration test
-  // fixtures use a minimal sessions table — skip there, matching 015/016/017's
-  // defensive guards.
-  const required = [
-    'cost_estimate_usd',
-    'model',
-    'total_input_tokens_billed',
-    'total_cache_read_tokens',
-    'total_cache_write_tokens',
-    'total_cache_write_5m_tokens',
-    'total_cache_write_1h_tokens',
-    'total_output_tokens',
-  ];
-  if (!required.every((c) => tableHasColumn(db, 'sessions', c))) return;
-
-  const sessions = db
-    .prepare(
-      `SELECT id, model, total_input_tokens_billed, total_cache_read_tokens,
-              total_cache_write_tokens, total_cache_write_5m_tokens,
-              total_cache_write_1h_tokens, total_output_tokens
-       FROM sessions
-       WHERE cost_estimate_usd IS NULL`,
-    )
-    .all() as Array<{
-    id: string;
-    model: string | null;
-    total_input_tokens_billed: number | null;
-    total_cache_read_tokens: number | null;
-    total_cache_write_tokens: number | null;
-    total_cache_write_5m_tokens: number | null;
-    total_cache_write_1h_tokens: number | null;
-    total_output_tokens: number | null;
-  }>;
-
-  const agentStmt = tableExists(db, 'agent_relationships')
-    ? db.prepare(
-        `SELECT model, input_tokens_total, output_tokens_total, cache_read_total,
-                cache_write_5m_total, cache_write_1h_total
-         FROM agent_relationships
-         WHERE parent_session_id = ?`,
-      )
-    : null;
-  const update = db.prepare('UPDATE sessions SET cost_estimate_usd = ? WHERE id = ?');
-
-  for (const s of sessions) {
-    const agentRows = (agentStmt?.all(s.id) ?? []) as Array<{
-      model: string | null;
-      input_tokens_total: number | null;
-      output_tokens_total: number | null;
-      cache_read_total: number | null;
-      cache_write_5m_total: number | null;
-      cache_write_1h_total: number | null;
-    }>;
-
-    // Undo the import-time agent-merge inflation of total_output_tokens.
-    const mergedAgentOutput = agentRows.reduce(
-      (sum, a) => sum + (a.input_tokens_total != null ? a.output_tokens_total ?? 0 : 0),
-      0,
-    );
-    const cacheWrite = s.total_cache_write_tokens ?? 0;
-    const cw5m = s.total_cache_write_5m_tokens ?? 0;
-    const cw1h = s.total_cache_write_1h_tokens ?? 0;
-    const parentParts = {
-      freshInput: s.total_input_tokens_billed ?? 0,
-      cacheRead: s.total_cache_read_tokens ?? 0,
-      cacheWrite5m: cw5m,
-      cacheWrite1h: cw1h,
-      cacheWriteDefault: Math.max(0, cacheWrite - cw5m - cw1h),
-      output: Math.max(0, (s.total_output_tokens ?? 0) - mergedAgentOutput),
-    };
-
-    const agentParts = agentRows.map((a) => ({
-      model: a.model ?? null,
-      freshInput: a.input_tokens_total ?? 0,
-      cacheRead: a.cache_read_total ?? 0,
-      cacheWrite5m: a.cache_write_5m_total ?? 0,
-      cacheWrite1h: a.cache_write_1h_total ?? 0,
-      output: a.output_tokens_total ?? 0,
-    }));
-
-    const cost = sessionCostUsd(s.model, parentParts, agentParts);
-    if (cost !== null) update.run(cost, s.id);
-  }
+  repriceSessions(db, { onlyMissing: true });
 }
 
 // Adds a per-session import checkpoint that a later incremental-import tick uses
@@ -471,6 +388,16 @@ function migration019AssistantResponseCount(db: Database.Database): void {
   }
 }
 
+// Recalculates every stored cost at the price list in models.json. Needed once
+// whenever a listed price was wrong: cost is written at import time, so existing
+// sessions otherwise keep the old figure, and a forced reimport can't reach the
+// ones whose transcripts were pruned. Here it corrects Sonnet 5 (listed at $3/$15
+// instead of $2/$10) and the 5.x releases that were priced as older models.
+// Sessions on a model whose price didn't change recompute to the same value.
+function migration020RepriceSessions(db: Database.Database): void {
+  repriceSessions(db);
+}
+
 const MIGRATIONS: Migration[] = [
   { id: 1, name: '001-initial', sql: INITIAL_SCHEMA },
   { id: 2, name: '002-agent-efficiency', sql: MIGRATION_002_AGENT_EFFICIENCY },
@@ -491,6 +418,7 @@ const MIGRATIONS: Migration[] = [
   { id: 17, name: '017-cost-and-agent-model', run: migration017CostAndAgentModel },
   { id: 18, name: '018-import-checkpoint', run: migration018ImportCheckpoint },
   { id: 19, name: '019-assistant-response-count', run: migration019AssistantResponseCount },
+  { id: 20, name: '020-reprice-sessions', run: migration020RepriceSessions },
 ];
 
 /** Id of the last migration in the chain. Used by the snapshot fixture
