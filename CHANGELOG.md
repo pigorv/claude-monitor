@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Cost estimates now use current Claude prices: Sonnet 5 is $2/$10 per million input/output tokens instead of $3/$15, and Opus 5.5 and 5.6, Sonnet 5.5 and 5.6, Haiku 5.5 and Fable 5.1 and 5.2 are no longer priced as older models. Sessions you already imported are recalculated once on upgrade, so their cost can change, usually downward.
+- Haiku 5.5 sessions are measured against its 1M context window instead of 200K (re-import older sessions from Settings to refresh their stored context figures).
+
 ## [0.9.0] - 2026-12-31
 
 ### Added

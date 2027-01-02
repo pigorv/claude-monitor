@@ -15,10 +15,26 @@ interface ModelFacts {
   context_window: number;
 }
 
+/**
+ * List prices and context windows, from the Claude pricing page
+ * (https://platform.claude.com/docs/en/about-claude/pricing). Haiku 5.5 charges
+ * five times more for a request whose prompt is over 100K tokens; costs here are
+ * computed from session totals, which can't tell those requests apart, so its
+ * entry holds the lower price and a session with such requests reads low.
+ *
+ * Cost is stored at import, so correcting a price already listed here also needs
+ * a migration that calls repriceSessions().
+ */
 const MODELS = models as Record<string, ModelFacts>;
 
 /** Context window assumed for a model that can't be resolved to a known entry. */
 export const DEFAULT_CONTEXT_WINDOW = 200_000;
+
+/**
+ * Known ids, longest first, so a point release (`claude-opus-5-6`) is tried
+ * before the shorter id it starts with (`claude-opus-5`).
+ */
+const MODEL_IDS = Object.keys(MODELS).sort((a, b) => b.length - a.length);
 
 /** Representative model id for each family, used for version-fallback. */
 const FAMILY_FALLBACK: Array<{ family: string; id: string }> = [
@@ -47,8 +63,10 @@ function escapeRegExp(s: string): string {
  *
  * Matching requires a version boundary — the key must be followed by a
  * non-digit or end-of-string — so a key like `claude-opus-4-1` does not
- * swallow a future `claude-opus-4-10`. That also removes any dependence on
- * the order of keys in models.json.
+ * swallow a future `claude-opus-4-10`. A dash does count as a boundary, so
+ * `claude-opus-5` would match `claude-opus-5-6`; trying the longest ids first
+ * gives the point release its own entry whatever the order of keys in
+ * models.json.
  *
  * A `[1m]` marker on a Sonnet id (e.g. `claude-sonnet-4-6[1m]`) keeps the base
  * entry's id and pricing but overrides the context window to 1,000,000. The
@@ -61,7 +79,7 @@ export function resolveModel(model: string | null | undefined): ResolvedModel | 
   const lower = model.toLowerCase();
   const oneM = /\[1m\]/.test(lower) && lower.includes('sonnet');
 
-  for (const key of Object.keys(MODELS)) {
+  for (const key of MODEL_IDS) {
     if (new RegExp(`${escapeRegExp(key)}(?![0-9])`).test(lower)) {
       const facts = MODELS[key];
       return {
