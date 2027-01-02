@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Events inside an expanded sub-agent block now render with the same full timeline card as top-level events (badges, diffs, rationale, copy buttons, absolute-time headers), replacing the divergent inline sub-agent renderer — so any new event type or badge shows up identically in sub-agent views.
+
 ### Fixed
 
 - Cost estimates now use current Claude prices: Sonnet 5 is $2/$10 per million input/output tokens instead of $3/$15, and Opus 5.5 and 5.6, Sonnet 5.5 and 5.6, Haiku 5.5 and Fable 5.1 and 5.2 are no longer priced as older models. Sessions you already imported are recalculated once on upgrade, so their cost can change, usually downward.
