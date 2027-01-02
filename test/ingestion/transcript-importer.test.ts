@@ -123,6 +123,85 @@ describe('importTranscript', () => {
     assert.equal(getSession('test-session-1')?.assistant_response_count, 2);
   });
 
+  /** One transcript line per entry, with `extra` merged onto the line itself. */
+  function effortTranscript(lines: { type: 'user' | 'assistant'; model?: string; extra?: Record<string, unknown> }[]): string {
+    return lines.map(({ type, model = 'claude-opus-5-6', extra }, i) => JSON.stringify({
+      parentUuid: i === 0 ? null : `e-${i - 1}`, cwd: '/tmp/project', sessionId: 'effort-session', version: '2.1.212',
+      type,
+      message: type === 'user'
+        ? { role: 'user', content: 'Go on.' }
+        : { id: `msg-${i}`, model, role: 'assistant', content: [{ type: 'text', text: 'Done.' }] },
+      timestamp: `2026-01-01T00:01:${String(i).padStart(2, '0')}.000Z`, uuid: `e-${i}`,
+      ...extra,
+    })).join('\n');
+  }
+
+  async function importEfforts(lines: Parameters<typeof effortTranscript>[0]): Promise<string | null | undefined> {
+    const filePath = join(TEST_DIR, 'effort.jsonl');
+    writeFileSync(filePath, effortTranscript(lines));
+    await importTranscript(filePath);
+    return getSession('effort-session')?.efforts_used;
+  }
+
+  it('stores a single effort level once', async () => {
+    assert.equal(await importEfforts([
+      { type: 'user' },
+      { type: 'assistant', extra: { effort: 'high' } },
+      { type: 'assistant', extra: { effort: 'high' } },
+    ]), '["high"]');
+  });
+
+  it('stores changed effort levels in first-seen order, without repeats', async () => {
+    assert.equal(await importEfforts([
+      { type: 'user' },
+      { type: 'assistant', extra: { effort: 'high' } },
+      { type: 'assistant', extra: { effort: 'xhigh' } },
+      { type: 'assistant', extra: { effort: 'high' } },
+    ]), '["high","xhigh"]');
+  });
+
+  it('stores an unfamiliar effort level as it is', async () => {
+    assert.equal(await importEfforts([
+      { type: 'user' },
+      { type: 'assistant', extra: { effort: 'low' } },
+    ]), '["low"]');
+  });
+
+  it('adds nothing for empty, missing or non-string effort, or for API error lines', async () => {
+    assert.equal(await importEfforts([
+      { type: 'user' },
+      { type: 'assistant', extra: { effort: '' } },
+      { type: 'assistant' },
+      { type: 'assistant', extra: { effort: 3 } },
+      { type: 'assistant', model: '<synthetic>', extra: { isApiErrorMessage: true } },
+      { type: 'assistant', extra: { effort: 'high' } },
+    ]), '["high"]');
+  });
+
+  it('stores NULL, never [], when a session has no effort levels', async () => {
+    assert.equal(await importEfforts([
+      { type: 'user' },
+      { type: 'assistant', extra: { effort: '' } },
+      { type: 'assistant', model: '<synthetic>', extra: { isApiErrorMessage: true } },
+    ]), null);
+  });
+
+  it('gives the same effort levels on a forced re-import, and fills in rows from before the column', async () => {
+    assert.equal(await importEfforts([
+      { type: 'user' },
+      { type: 'assistant', extra: { effort: 'high' } },
+      { type: 'assistant', extra: { effort: 'xhigh' } },
+    ]), '["high","xhigh"]');
+
+    const filePath = join(TEST_DIR, 'effort.jsonl');
+    await importTranscript(filePath, { force: true });
+    assert.equal(getSession('effort-session')?.efforts_used, '["high","xhigh"]');
+
+    getDb().prepare('UPDATE sessions SET efforts_used = NULL').run();
+    await importTranscript(filePath, { force: true });
+    assert.equal(getSession('effort-session')?.efforts_used, '["high","xhigh"]');
+  });
+
   it('is idempotent — skips already-imported sessions', async () => {
     const filePath = join(TEST_DIR, 'session.jsonl');
     writeFileSync(filePath, SAMPLE_JSONL);

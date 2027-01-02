@@ -38,13 +38,13 @@ export function insertSession(session: Session): void {
   const db = getDb();
   _insertSessionStmt ??= db.prepare(`
     INSERT INTO sessions (
-      id, project_path, project_name, model, models_used, source, status, started_at, ended_at,
+      id, project_path, project_name, model, models_used, efforts_used, source, status, started_at, ended_at,
       duration_ms, total_input_tokens, total_output_tokens, total_cache_read_tokens,
       total_cache_write_tokens, total_input_tokens_billed, total_cache_write_5m_tokens,
       total_cache_write_1h_tokens, peak_context_pct, compaction_count, tool_call_count,
       subagent_count, summary, end_reason, transcript_path, metadata, invocations, started_with
     ) VALUES (
-      @id, @project_path, @project_name, @model, @models_used, @source, @status, @started_at, @ended_at,
+      @id, @project_path, @project_name, @model, @models_used, @efforts_used, @source, @status, @started_at, @ended_at,
       @duration_ms, @total_input_tokens, @total_output_tokens, @total_cache_read_tokens,
       @total_cache_write_tokens, @total_input_tokens_billed, @total_cache_write_5m_tokens,
       @total_cache_write_1h_tokens, @peak_context_pct, @compaction_count, @tool_call_count,
@@ -58,13 +58,13 @@ export function upsertSession(session: Session): void {
   const db = getDb();
   _upsertSessionStmt ??= db.prepare(`
     INSERT INTO sessions (
-      id, project_path, project_name, model, models_used, source, status, started_at, ended_at,
+      id, project_path, project_name, model, models_used, efforts_used, source, status, started_at, ended_at,
       duration_ms, total_input_tokens, total_output_tokens, total_cache_read_tokens,
       total_cache_write_tokens, total_input_tokens_billed, total_cache_write_5m_tokens,
       total_cache_write_1h_tokens, peak_context_pct, compaction_count, tool_call_count,
       subagent_count, summary, end_reason, transcript_path, metadata, invocations, started_with
     ) VALUES (
-      @id, @project_path, @project_name, @model, @models_used, @source, @status, @started_at, @ended_at,
+      @id, @project_path, @project_name, @model, @models_used, @efforts_used, @source, @status, @started_at, @ended_at,
       @duration_ms, @total_input_tokens, @total_output_tokens, @total_cache_read_tokens,
       @total_cache_write_tokens, @total_input_tokens_billed, @total_cache_write_5m_tokens,
       @total_cache_write_1h_tokens, @peak_context_pct, @compaction_count, @tool_call_count,
@@ -75,6 +75,7 @@ export function upsertSession(session: Session): void {
       project_name = excluded.project_name,
       model = COALESCE(excluded.model, model),
       models_used = COALESCE(excluded.models_used, models_used),
+      efforts_used = COALESCE(excluded.efforts_used, efforts_used),
       source = COALESCE(excluded.source, source),
       status = excluded.status,
       started_at = excluded.started_at,
@@ -132,7 +133,7 @@ const ALLOWED_SORT_COLUMNS = new Set([
 
 /** Columns needed by sessionToSummary() — excludes large TEXT fields like metadata */
 const SESSION_LIST_COLUMNS = `
-  id, project_path, project_name, model, models_used, source, status, started_at, ended_at,
+  id, project_path, project_name, model, models_used, efforts_used, source, status, started_at, ended_at,
   duration_ms, total_input_tokens, total_output_tokens, total_cache_read_tokens,
   total_cache_write_tokens, peak_context_pct, compaction_count, tool_call_count,
   subagent_count, summary, end_reason, transcript_path, invocations, started_with,

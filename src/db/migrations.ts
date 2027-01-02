@@ -398,6 +398,15 @@ function migration020RepriceSessions(db: Database.Database): void {
   repriceSessions(db);
 }
 
+// Adds the effort levels used in the main conversation, as a JSON array like
+// models_used. Nullable with no DEFAULT and no backfill: NULL means the
+// transcript carries no levels, or hasn't been re-imported since.
+function migration021EffortsUsed(db: Database.Database): void {
+  if (!tableHasColumn(db, 'sessions', 'efforts_used')) {
+    db.exec('ALTER TABLE sessions ADD COLUMN efforts_used TEXT');
+  }
+}
+
 const MIGRATIONS: Migration[] = [
   { id: 1, name: '001-initial', sql: INITIAL_SCHEMA },
   { id: 2, name: '002-agent-efficiency', sql: MIGRATION_002_AGENT_EFFICIENCY },
@@ -419,6 +428,7 @@ const MIGRATIONS: Migration[] = [
   { id: 18, name: '018-import-checkpoint', run: migration018ImportCheckpoint },
   { id: 19, name: '019-assistant-response-count', run: migration019AssistantResponseCount },
   { id: 20, name: '020-reprice-sessions', run: migration020RepriceSessions },
+  { id: 21, name: '021-efforts-used', run: migration021EffortsUsed },
 ];
 
 /** Id of the last migration in the chain. Used by the snapshot fixture

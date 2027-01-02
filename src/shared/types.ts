@@ -27,6 +27,7 @@ export interface Session {
   project_name: string | null;
   model: string | null;
   models_used: string | null;
+  efforts_used: string | null;
   source: string | null;
   status: SessionStatus;
   started_at: string;

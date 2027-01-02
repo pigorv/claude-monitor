@@ -111,6 +111,7 @@ function seedSessionRow(id: string, transcriptPath: string | null): void {
     project_name: 'source-project',
     model: 'claude-opus-4-6',
     models_used: null,
+    efforts_used: null,
     source: 'transcript_import',
     status: 'completed',
     started_at: '2026-01-01T00:00:00.000Z',
