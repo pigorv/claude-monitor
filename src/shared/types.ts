@@ -185,6 +185,7 @@ export interface TranscriptMessage {
   sessionId?: string;
   cwd?: string;
   model?: string;
+  effort?: string;
   messageId?: string;
 }
 

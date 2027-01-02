@@ -84,6 +84,10 @@ function parseMessageObject(raw: Record<string, unknown>): TranscriptMessage | n
   // Extract model
   const model = (messageWrapper['model'] as string | undefined) ?? undefined;
 
+  // Extract effort level (on the line itself, not the message wrapper). The set
+  // of levels isn't closed, so any string is kept as it is.
+  const effort = typeof raw['effort'] === 'string' ? raw['effort'] : undefined;
+
   // Extract message ID (for deduplication — multiple JSONL lines share the same API message)
   const messageId = (messageWrapper['id'] as string | undefined) ?? undefined;
 
@@ -97,6 +101,7 @@ function parseMessageObject(raw: Record<string, unknown>): TranscriptMessage | n
     sessionId: (raw['sessionId'] as string | undefined) ?? undefined,
     cwd: (raw['cwd'] as string | undefined) ?? undefined,
     model,
+    effort,
     messageId,
   };
 }
