@@ -15,7 +15,7 @@
 | **Teal** | Completed badge · live session dot · done agent bar · subagent pills & blocks · session-start pill · ctx-safe |
 | **Amber** | ctx-warning (40–65) · compaction · insight / trigger-auto banners · Bash tool · thinking body |
 | **Red** | ctx-danger (65+) · errors · rejected / failed |
-| **Gray** | Idle text · borders · metadata · muted surfaces · default / unknown tool · session-end pill · assistant-message pill |
+| **Gray** | Idle text · borders · metadata · effort pill · muted surfaces · default / unknown tool · session-end pill · assistant-message pill |
 | **Blue** *(tool palette)* | Read + search tools (Grep, Glob, Web*, ToolSearch) · linked-session reference accent |
 | **Green** *(tool palette)* | Write / creation tools · added-diff |
 
