@@ -227,9 +227,10 @@ export async function importTranscript(
 
   // Build session record
   const modelsUsed = deriveModelsUsed(messages);
+  const effortsUsed = deriveEffortsUsed(messages);
   const invocations = deriveInvocations(parsedEvents);
   const startedWith = deriveStartedWith(parsedEvents);
-  const session = buildSessionRecord(sessionId, filePath, messages, model, modelsUsed, invocations, startedWith, aggregates, toolCallCount, subagentCount, summary);
+  const session = buildSessionRecord(sessionId, filePath, messages, model, modelsUsed, effortsUsed, invocations, startedWith, aggregates, toolCallCount, subagentCount, summary);
 
   // Build event records with token info from snapshots
   const eventRecords = buildEventRecords(sessionId, parsedEvents, messages, model, compactionTurns);
@@ -1226,6 +1227,18 @@ function deriveModelsUsed(messages: TranscriptMessage[]): string[] {
   return models;
 }
 
+function deriveEffortsUsed(messages: TranscriptMessage[]): string[] {
+  const seen = new Set<string>();
+  const efforts: string[] = [];
+  for (const msg of messages) {
+    if (msg.effort && !seen.has(msg.effort)) {
+      seen.add(msg.effort);
+      efforts.push(msg.effort);
+    }
+  }
+  return efforts;
+}
+
 // Captures whether the session was *started* with a slash command or skill,
 // by looking at the first non-system user_message. Stronger signal than "any
 // invocation appears in this session": this means the user invoked a command
@@ -1289,6 +1302,7 @@ function buildSessionRecord(
   messages: TranscriptMessage[],
   model: string | null,
   modelsUsed: string[],
+  effortsUsed: string[],
   invocations: Invocation[],
   startedWith: Invocation | null,
   aggregates: ReturnType<typeof computeAggregates>,
@@ -1310,6 +1324,7 @@ function buildSessionRecord(
     project_name: projectName,
     model,
     models_used: modelsUsed.length > 0 ? JSON.stringify(modelsUsed) : null,
+    efforts_used: effortsUsed.length > 0 ? JSON.stringify(effortsUsed) : null,
     source: null,
     status: 'imported',
     started_at: startedAt,

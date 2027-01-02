@@ -125,6 +125,9 @@ exports[`API contract: populated DB > GET /api/sessions (populated) 1`] = `
       "compaction_count": "number",
       "cost_estimate_usd": "number",
       "duration_ms": "number",
+      "efforts_used": [
+        "string",
+      ],
       "id": "string",
       "invocations": [
         {
@@ -382,6 +385,9 @@ exports[`API contract: populated DB > GET /api/sessions/:id (sess-rich, maximal)
     "compaction_count": "number",
     "cost_estimate_usd": "number",
     "duration_ms": "number",
+    "efforts_used": [
+      "string",
+    ],
     "end_reason": "string",
     "ended_at": "string",
     "id": "string",

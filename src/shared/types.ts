@@ -27,6 +27,7 @@ export interface Session {
   project_name: string | null;
   model: string | null;
   models_used: string | null;
+  efforts_used: string | null;
   source: string | null;
   status: SessionStatus;
   started_at: string;
@@ -185,6 +186,7 @@ export interface TranscriptMessage {
   sessionId?: string;
   cwd?: string;
   model?: string;
+  effort?: string;
   messageId?: string;
 }
 
@@ -239,6 +241,8 @@ export interface SessionSummary {
   project_path?: string;
   model: string;
   models_used?: string[];
+  /** Effort levels used in the session. Left out when none are stored. */
+  efforts_used?: string[];
   status: string;
   started_at: string;
   duration_ms: number;
@@ -360,7 +364,9 @@ export interface TokenBudget {
 }
 
 export interface SessionDetailResponse {
-  session: Session;
+  /** The stored row, except that `efforts_used` is parsed (and left out when
+   * none are stored). `models_used` stays the raw JSON string. */
+  session: Omit<Session, 'efforts_used'> & { efforts_used?: string[] };
   token_timeline: TokenDataPoint[];
   agents: (AgentRelationship & { internal_tool_calls?: InternalToolCall[]; token_timeline?: TokenDataPoint[] })[];
   stats: SessionStats;

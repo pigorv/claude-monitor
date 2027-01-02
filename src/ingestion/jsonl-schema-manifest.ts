@@ -67,6 +67,7 @@ const KNOWN_TOP_LEVEL = new Set<string>([
   'subtype',
   'customTitle',
   'aiTitle',
+  'effort',
   // ignored — present in corpus / well-known Claude Code envelope fields
   'version',
   'gitBranch',

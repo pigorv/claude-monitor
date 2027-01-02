@@ -49,6 +49,18 @@ function parseStartedWith(raw: string | null): Invocation | undefined {
   }
 }
 
+function parseEffortsUsed(raw: string | null): string[] | undefined {
+  if (!raw) return undefined;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return undefined;
+    const efforts = parsed.filter((x): x is string => typeof x === 'string');
+    return efforts.length > 0 ? efforts : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Canonical UTC ISO string for SQL string comparison. Years past 9999 are capped:
  * `toISOString()` writes them as `+010000-…`, which sorts below every real timestamp.
@@ -71,6 +83,7 @@ function sessionToSummary(
     project_path: session.project_path ?? undefined,
     model: session.model ?? 'unknown',
     models_used: session.models_used ? JSON.parse(session.models_used) : undefined,
+    efforts_used: parseEffortsUsed(session.efforts_used),
     status: session.status,
     started_at: session.started_at,
     duration_ms: session.duration_ms ?? 0,
@@ -446,7 +459,7 @@ sessions.get('/api/sessions/:id', (c) => {
     : false;
 
   const response: SessionDetailResponse = {
-    session,
+    session: { ...session, efforts_used: parseEffortsUsed(session.efforts_used) },
     token_timeline: tokenTimeline,
     agents: agentsWithTools,
     stats: sessionStats,

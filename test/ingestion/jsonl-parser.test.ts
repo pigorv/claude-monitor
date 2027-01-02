@@ -260,6 +260,38 @@ describe('parseLine', () => {
     }
   });
 
+  /** An assistant line, with `extra` merged onto the line itself (not the message wrapper). */
+  function assistantLine(extra: Record<string, unknown>): string {
+    return JSON.stringify({
+      type: 'assistant',
+      uuid: 'uuid-effort',
+      parentUuid: null,
+      timestamp: '2026-01-01T00:01:00.000Z',
+      message: {
+        model: 'claude-opus-4-6',
+        role: 'assistant',
+        content: [{ type: 'text', text: 'hi' }],
+      },
+      ...extra,
+    });
+  }
+
+  it('should read effort from the line, keeping unfamiliar levels as they are', () => {
+    for (const effort of ['high', 'xhigh', 'low']) {
+      const msg = parseLine(assistantLine({ effort }));
+      assert.ok(msg);
+      assert.equal(msg.effort, effort);
+    }
+  });
+
+  it('should leave effort undefined when it is missing or not a string', () => {
+    for (const extra of [{}, { effort: null }, { effort: 3 }, { effort: { level: 'high' } }]) {
+      const msg = parseLine(assistantLine(extra));
+      assert.ok(msg);
+      assert.equal(msg.effort, undefined);
+    }
+  });
+
   it('should return null for lines without a message wrapper', () => {
     const line = JSON.stringify({
       type: 'system',

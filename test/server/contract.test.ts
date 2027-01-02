@@ -47,14 +47,14 @@ function seed(dbPath: string, tmpDir: string): void {
 
   const insertSession = db.prepare(`
     INSERT INTO sessions (
-      id, project_path, project_name, model, models_used, source, status,
+      id, project_path, project_name, model, models_used, efforts_used, source, status,
       started_at, ended_at, duration_ms, total_input_tokens, total_output_tokens,
       total_cache_read_tokens, total_cache_write_tokens, total_input_tokens_billed,
       total_cache_write_5m_tokens, total_cache_write_1h_tokens, peak_context_pct,
       compaction_count, tool_call_count, subagent_count, summary, end_reason,
       transcript_path, cost_estimate_usd, invocations, started_with
     ) VALUES (
-      @id, @project_path, @project_name, @model, @models_used, @source, @status,
+      @id, @project_path, @project_name, @model, @models_used, @efforts_used, @source, @status,
       @started_at, @ended_at, @duration_ms, @total_input_tokens, @total_output_tokens,
       @total_cache_read_tokens, @total_cache_write_tokens, @total_input_tokens_billed,
       @total_cache_write_5m_tokens, @total_cache_write_1h_tokens, @peak_context_pct,
@@ -70,6 +70,7 @@ function seed(dbPath: string, tmpDir: string): void {
     project_name: 'richproj',
     model: PRICED_MODEL,
     models_used: JSON.stringify([PRICED_MODEL, 'claude-haiku-4-5']),
+    efforts_used: JSON.stringify(['high', 'xhigh']),
     source: 'startup',
     status: 'completed',
     started_at: '2026-03-03T10:00:00Z',
@@ -101,6 +102,7 @@ function seed(dbPath: string, tmpDir: string): void {
     project_name: 'bareproj',
     model: PRICED_MODEL,
     models_used: null,
+    efforts_used: null,
     source: 'startup',
     status: 'imported',
     started_at: '2026-03-01T08:00:00Z',
@@ -138,6 +140,7 @@ function seed(dbPath: string, tmpDir: string): void {
     project_name: 'exportproj',
     model: PRICED_MODEL,
     models_used: null,
+    efforts_used: null,
     source: 'startup',
     status: 'completed',
     started_at: '2026-03-02T09:00:00Z',

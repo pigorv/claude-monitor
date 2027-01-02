@@ -12,6 +12,7 @@ import { FilterBar } from '../../frontend/src/components/FilterBar.js';
 import { ActiveRangeFilter, initialDraft, rangeForOption, validateCustomDraft } from '../../frontend/src/components/ActiveRangeFilter.js';
 import type { ActiveRange } from '../../frontend/src/lib/active-range.js';
 import { TokenBudgetSummary } from '../../frontend/src/components/TokenBudgetSummary.js';
+import { EffortPill } from '../../frontend/src/components/EffortPill.js';
 import { ExportButton } from '../../frontend/src/components/ExportButton.js';
 import { Modal } from '../../frontend/src/components/Modal.js';
 import { SessionRow } from '../../frontend/src/pages/SessionList.js';
@@ -1318,6 +1319,50 @@ describe('Modal', () => {
     assert.ok(out.includes('modal-overlay'), 'should render the overlay');
     assert.ok(out.includes('Export session'), 'should render the title');
     assert.ok(out.includes('modal body content'), 'should render its children');
+  });
+});
+
+// ─── EffortPill ─────────────────────────────────────────
+
+describe('EffortPill', () => {
+  it('renders a single level with the base look', () => {
+    const out = render(html`<${EffortPill} efforts=${['high']} />`);
+    assert.equal(textOf(out), 'high');
+    assert.ok(out.includes('class="effort-pill"'), 'high should keep the base look');
+    assert.ok(out.includes('title="Reasoning effort"'), 'should explain the pill in a tooltip');
+    assert.ok(!out.includes('model-switch'), 'no arrow for a single level');
+  });
+
+  it('joins a change with the model-switch arrow', () => {
+    const out = render(html`<${EffortPill} efforts=${['high', 'xhigh']} />`);
+    assert.equal(textOf(out), 'high → xhigh');
+    assert.ok(out.includes('<span class="model-switch">→</span>'), 'should reuse the model arrow');
+  });
+
+  for (const level of ['xhigh', 'max']) {
+    it(`gives ${level} the stronger look`, () => {
+      const out = render(html`<${EffortPill} efforts=${[level]} />`);
+      assert.equal(textOf(out), level);
+      assert.ok(out.includes('class="effort-pill strong"'), `${level} should get the stronger look`);
+    });
+  }
+
+  it('takes the look from the last level', () => {
+    const up = render(html`<${EffortPill} efforts=${['high', 'max']} />`);
+    const down = render(html`<${EffortPill} efforts=${['max', 'high']} />`);
+    assert.ok(up.includes('class="effort-pill strong"'), 'ending on max should be strong');
+    assert.ok(down.includes('class="effort-pill"'), 'ending on high should be base');
+  });
+
+  it('renders nothing with no levels', () => {
+    assert.equal(render(html`<${EffortPill} />`), '');
+    assert.equal(render(html`<${EffortPill} efforts=${[]} />`), '');
+  });
+
+  it('renders an unknown level with the base look and its text', () => {
+    const out = render(html`<${EffortPill} efforts=${['turbo']} />`);
+    assert.equal(textOf(out), 'turbo');
+    assert.ok(out.includes('class="effort-pill"'), 'unknown level should get the base look');
   });
 });
 

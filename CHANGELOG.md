@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Session Detail now shows the reasoning effort next to the model, like `high`, or `high → xhigh` when it changed during the session. Re-import from Settings to fill it in for sessions you already imported.
+
 ### Changed
 
 - Events inside an expanded sub-agent block now render with the same full timeline card as top-level events (badges, diffs, rationale, copy buttons, absolute-time headers), replacing the divergent inline sub-agent renderer — so any new event type or badge shows up identically in sub-agent views.

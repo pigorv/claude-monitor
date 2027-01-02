@@ -24,6 +24,7 @@ function makeSession(overrides: Partial<Session> = {}): Session {
     project_name: 'test',
     model: 'claude-sonnet-4-20250514',
     models_used: null,
+    efforts_used: null,
     source: 'startup',
     status: 'completed',
     started_at: '2025-01-01T00:00:00.000Z',

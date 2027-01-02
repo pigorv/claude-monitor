@@ -39,6 +39,10 @@ describe('findUnknownFields', () => {
     assert.deepEqual(unknowns, [{ path: 'message.usage.__drift', key: '__drift' }]);
   });
 
+  it('accepts effort on the line', () => {
+    assert.deepEqual(findUnknownFields({ ...knownRecord(), effort: 'high' }), []);
+  });
+
   it('does not descend into input/thinking/text leaf values', () => {
     const rec: Record<string, unknown> = {
       type: 'assistant',
