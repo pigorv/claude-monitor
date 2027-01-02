@@ -486,6 +486,65 @@ describe('Sessions route: corrupt JSON in pill columns', () => {
   });
 });
 
+// ── efforts_used in the list and detail responses ───────────────────
+
+describe('efforts_used in session list and detail', () => {
+  const MODELS_RAW = '["claude-opus-5-6"]';
+  let tmpDir: string;
+  let app: ReturnType<typeof createApp>;
+
+  beforeAll(() => {
+    tmpDir = mkdtempSync(join(tmpdir(), 'efforts-used-'));
+    const db = getDb(join(tmpDir, 'test.sqlite'));
+    const insert = db.prepare(`
+      INSERT INTO sessions (id, project_path, status, started_at, models_used, efforts_used)
+      VALUES (?, '/tmp/p', 'imported', '2026-03-12T10:00:00.000Z', ?, ?)
+    `);
+    insert.run('with-efforts', MODELS_RAW, '["high","xhigh"]');
+    insert.run('no-efforts', MODELS_RAW, null);
+    insert.run('empty-efforts', MODELS_RAW, '[]');
+    insert.run('corrupt-efforts', MODELS_RAW, '["high"');
+    app = createApp();
+  });
+
+  afterAll(() => {
+    closeDb();
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  async function fetchBoth(id: string) {
+    const listRes = await app.request('/api/sessions');
+    assert.equal(listRes.status, 200);
+    const list: SessionListResponse = await listRes.json();
+    const summary = list.sessions.find((s) => s.id === id);
+    assert.ok(summary);
+
+    const detailRes = await app.request(`/api/sessions/${id}`);
+    assert.equal(detailRes.status, 200);
+    const detail: SessionDetailResponse = await detailRes.json();
+    return { summary, session: detail.session };
+  }
+
+  it('returns a string array in both responses when levels are stored', async () => {
+    const { summary, session } = await fetchBoth('with-efforts');
+    assert.deepEqual(summary.efforts_used, ['high', 'xhigh']);
+    assert.deepEqual(session.efforts_used, ['high', 'xhigh']);
+  });
+
+  for (const id of ['no-efforts', 'empty-efforts', 'corrupt-efforts']) {
+    it(`leaves the key out of both responses for ${id}`, async () => {
+      const { summary, session } = await fetchBoth(id);
+      assert.equal('efforts_used' in summary, false);
+      assert.equal('efforts_used' in session, false);
+    });
+  }
+
+  it('keeps models_used in the detail response as the raw JSON string', async () => {
+    const { session } = await fetchBoth('with-efforts');
+    assert.equal(session.models_used, MODELS_RAW);
+  });
+});
+
 // ── token_budget in session detail ───────────────────────────────────
 
 describe('token_budget in session detail', () => {
