@@ -236,6 +236,7 @@ export function SessionDetail({ id, params }: { id: string; params: URLSearchPar
             session=${s}
             fileActivity=${data.file_activity}
             eventAnnotations=${data.event_annotations}
+            transcriptExists=${data.transcript_exists !== false}
           />
         `}
         ${tab === "agents" && html`

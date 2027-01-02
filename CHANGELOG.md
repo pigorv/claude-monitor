@@ -7,15 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Events inside an expanded sub-agent block now render with the same full timeline card as top-level events (badges, diffs, rationale, copy buttons, absolute-time headers), replacing the divergent inline sub-agent renderer — so any new event type or badge shows up identically in sub-agent views.
+
+### Fixed
+
+- Cost estimates now use current Claude prices: Sonnet 5 is $2/$10 per million input/output tokens instead of $3/$15, and Opus 5.5 and 5.6, Sonnet 5.5 and 5.6, Haiku 5.5 and Fable 5.1 and 5.2 are no longer priced as older models. Sessions you already imported are recalculated once on upgrade, so their cost can change, usually downward.
+- Haiku 5.5 sessions are measured against its 1M context window instead of 200K (re-import older sessions from Settings to refresh their stored context figures).
+
+## [0.9.0] - 2026-12-31
+
 ### Added
 
 - Optional incremental transcript auto-import (opt in with `CLAUDE_MONITOR_INCREMENTAL_IMPORT=1`, off by default): when an already-imported session grows, the watcher appends only the new events instead of re-importing the whole transcript, making live updates of long, active sessions noticeably faster — with self-verification of each write and automatic fallback to a full re-import if the transcript was rewritten in place.
 - Press Esc in the session-list search box to instantly clear the search term (and drop it from the URL) while keeping your model, project, and sort selections and leaving focus in the box.
 - End-to-end user-journey test suite (Playwright) covering the core dashboard flows — a `@smoke` subset (empty-state→import, session tab rendering, filter+sort, full-text search) on every pull request, and the full journey set (re-import, session-bundle export, plan↔implementation link navigation, settings persistence) nightly.
+- **Compare 5m / 1h** button on a session's Context tab: estimates whether the main conversation would have cost less on the other cache TTL, and can redraw the chart as if it had been used (needs the session's transcript to still exist).
+- Filter the session list by date of activity with a new **Active** control (Today, Yesterday, Last 7/30 days, or a custom range): a session is listed if it had any activity in the range, even if it started earlier, and each row shows when it was last active in the range. The range is kept in the URL so links can be shared.
+- `GET /api/sessions/:id` now returns `session.assistant_response_count`: how many times the model replied in the main conversation (sub-agents excluded). It is `null` for sessions imported by an earlier version until you re-import them from Settings.
 
 ### Fixed
 
 - Open in Terminal now shows a failed open's error message inline next to the button (persisting until your next attempt) instead of hiding it in a hover-only tooltip.
+- Turns added to a session right after it was imported with Re-import or `claude-monitor import` are now picked up by auto-import instead of staying missing until the transcript changed again.
 
 ## [0.8.0] - 2026-07-24
 
@@ -27,7 +42,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Events inside an expanded sub-agent block now render with the same full timeline card as top-level events (badges, diffs, rationale, copy buttons, absolute-time headers), replacing the divergent inline sub-agent renderer — so any new event type or badge shows up identically in sub-agent views.
 - In the Session Detail timeline, a collapsed slash-command row now shows its `/command` pill (with any arguments) inline in the message body instead of in the timestamp header, and a skill-expansion row shows its `skill:` badge inline ahead of the preview — both using the standard purple user-message styling.
 - The README now documents Clone a Session and illustrates the Clone and Export flows with inline animated clips (`npm run demo:clips` records them).
 

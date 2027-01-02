@@ -160,6 +160,7 @@ function extractUsage(rawUsage: Record<string, unknown> | undefined): UsageInfo 
   let cacheCreationTotal: number | undefined;
   let cacheCreation5m: number | undefined;
   let cacheCreation1h: number | undefined;
+  let splitInferred = false;
 
   if (obj) {
     cacheCreation5m =
@@ -176,6 +177,7 @@ function extractUsage(rawUsage: Record<string, unknown> | undefined): UsageInfo 
     // Legacy fallback: infer the split only when no breakdown object exists.
     cacheCreation5m = cacheCreationTotal ?? 0;
     cacheCreation1h = 0;
+    splitInferred = (cacheCreationTotal ?? 0) > 0;
   }
 
   return {
@@ -185,6 +187,7 @@ function extractUsage(rawUsage: Record<string, unknown> | undefined): UsageInfo 
     cache_creation_input_tokens: cacheCreationTotal,
     cache_creation_5m_input_tokens: cacheCreation5m,
     cache_creation_1h_input_tokens: cacheCreation1h,
+    ...(splitInferred ? { cache_split_inferred: true } : {}),
   };
 }
 

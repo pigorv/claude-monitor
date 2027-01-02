@@ -149,8 +149,8 @@ describe('resolveModel', () => {
     assert.ok(r);
     assert.equal(r.id, 'claude-sonnet-5');
     assert.equal(r.context_window, 1_000_000);
-    assert.equal(r.pricing.input, 3);
-    assert.equal(r.pricing.output, 15);
+    assert.equal(r.pricing.input, 2);
+    assert.equal(r.pricing.output, 10);
   });
 
   it('matches a dated Sonnet 5 suffix to the sonnet-5 entry, not the family fallback (Behavior #3)', () => {
@@ -187,6 +187,36 @@ describe('resolveModel', () => {
     assert.equal(r.pricing.input, 5);
     assert.equal(r.pricing.output, 25);
   });
+
+  // [input, output, cache read, 5m write, 1h write], $/MTok
+  const PRICE_LIST: Array<[string, number[]]> = [
+    ['claude-fable-5-2', [8, 40, 0.2, 10, 16]],
+    ['claude-fable-5-1', [10, 50, 0.25, 12.5, 20]],
+    ['claude-fable-5', [10, 50, 1, 12.5, 20]],
+    ['claude-opus-5-6', [4, 20, 0.2, 5, 8]],
+    ['claude-opus-5-5', [4, 20, 0.2, 5, 8]],
+    ['claude-opus-5', [5, 25, 0.5, 6.25, 10]],
+    ['claude-sonnet-5-6', [2, 10, 0.1, 2.5, 4]],
+    ['claude-sonnet-5-5', [2, 10, 0.1, 2.5, 4]],
+    ['claude-sonnet-5', [2, 10, 0.2, 2.5, 4]],
+    ['claude-haiku-5-5', [0.1, 0.5, 0.01, 0.125, 0.2]],
+  ];
+  for (const [id, prices] of PRICE_LIST) {
+    it(`${id} resolves to its own entry and price, with and without a date suffix`, () => {
+      for (const model of [id, `${id}-20261221`]) {
+        const r = resolveModel(model);
+        assert.ok(r);
+        assert.equal(r.id, id, `${model} must not match a shorter or older id`);
+        const p = r.pricing;
+        assert.deepEqual(
+          [p.input, p.output, p.cache_read, p.cache_write_5m, p.cache_write_1h],
+          prices,
+        );
+        assert.equal(p.cache_write_default, p.cache_write_5m);
+        assert.equal(r.context_window, 1_000_000);
+      }
+    });
+  }
 
   it('fully unknown model returns null (Behavior #8)', () => {
     assert.equal(resolveModel('totally-unknown-model'), null);
@@ -329,7 +359,7 @@ describe('contextWindowFor / pricingFor', () => {
 
   it('returns the 1M window and Sonnet 5 pricing for claude-sonnet-5 (Behavior #2)', () => {
     assert.equal(contextWindowFor('claude-sonnet-5'), 1000000);
-    assert.equal(pricingFor('claude-sonnet-5')?.input, 3);
+    assert.equal(pricingFor('claude-sonnet-5')?.input, 2);
   });
 
   it('returns null for unknown model', () => {

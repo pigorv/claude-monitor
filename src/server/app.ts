@@ -7,6 +7,7 @@ import { health } from './routes/health.js';
 import { sessions } from './routes/sessions.js';
 import { sessionExport } from './routes/session-export.js';
 import { sessionClone } from './routes/session-clone.js';
+import { sessionCacheTtl } from './routes/session-cache-ttl.js';
 import { events } from './routes/events.js';
 import { stats } from './routes/stats.js';
 import { reimport } from './routes/reimport.js';
@@ -38,6 +39,9 @@ export function createApp(options?: AppOptions): Hono {
   // sessions routes so the static `/clone` segment isn't shadowed by
   // `/api/sessions/:id`.
   app.route('/', sessionClone);
+  // Same reason again: keep the static `/cache-ttl` segment ahead of
+  // `/api/sessions/:id`.
+  app.route('/', sessionCacheTtl);
   app.route('/', sessions);
   app.route('/', events);
   app.route('/', stats);

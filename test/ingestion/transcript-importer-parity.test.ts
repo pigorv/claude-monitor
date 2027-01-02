@@ -130,7 +130,7 @@ function readSessionAggregates(connection: FreshModules['connection'], sessionId
               total_cache_write_tokens, total_input_tokens_billed,
               total_cache_write_5m_tokens, total_cache_write_1h_tokens,
               peak_context_pct, compaction_count, tool_call_count, subagent_count,
-              duration_ms, cost_estimate_usd
+              duration_ms, cost_estimate_usd, assistant_response_count
        FROM sessions WHERE id = ?`,
     )
     .get(sessionId) as Row;

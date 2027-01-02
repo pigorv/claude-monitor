@@ -107,6 +107,22 @@ describe('importTranscript', () => {
     assert.ok(checkpoint.last_imported_mtime !== null, 'mtime should be populated');
   });
 
+  it('stores the assistant response count, and counts again on a forced re-import', async () => {
+    const filePath = join(TEST_DIR, 'session.jsonl');
+    writeFileSync(filePath, SAMPLE_JSONL);
+
+    await importTranscript(filePath);
+    assert.equal(getSession('test-session-1')?.assistant_response_count, 2);
+
+    // A session imported before the column existed has NULL until it is re-imported.
+    getDb().prepare('UPDATE sessions SET assistant_response_count = NULL').run();
+    await importTranscript(filePath);
+    assert.equal(getSession('test-session-1')?.assistant_response_count, null, 'a skipped import must not guess');
+
+    await importTranscript(filePath, { force: true });
+    assert.equal(getSession('test-session-1')?.assistant_response_count, 2);
+  });
+
   it('is idempotent — skips already-imported sessions', async () => {
     const filePath = join(TEST_DIR, 'session.jsonl');
     writeFileSync(filePath, SAMPLE_JSONL);
@@ -1210,6 +1226,14 @@ describe('importTranscript skip/dedupe matrix', () => {
   afterEach(() => {
     closeDb();
     rmSync(TEST_DIR, { recursive: true, force: true });
+  });
+
+  it('leaves sub-agent replies out of the assistant response count', async () => {
+    const { parentPath } = writeParentWithTwoSubagents();
+
+    await importTranscript(parentPath);
+
+    assert.equal(getSession('parent-sess')?.assistant_response_count, 2, 'only the parent transcript has these replies');
   });
 
   // ── #1: no-force re-import of an unchanged corpus writes zero event rows ──

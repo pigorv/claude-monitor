@@ -96,8 +96,15 @@ export function createTranscriptWatcher(options?: {
         // New or modified file — attempt import.
         // Always force re-import when the file has been modified since last scan,
         // so that in-progress sessions get updated as more data is written.
+        // On first sight the session may already have been imported another way
+        // (reimport API, CLI) and the file may have grown since: reimportIfStale
+        // catches that, while an unchanged session is still skipped.
         try {
-          const result = await importTranscript(filePath, { force: isReimport, incremental: isReimport });
+          const result = await importTranscript(filePath, {
+            force: isReimport,
+            reimportIfStale: true,
+            incremental: true,
+          });
           knownMtimes.set(filePath, mtime);
           lastImportTime.set(filePath, Date.now());
 

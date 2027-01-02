@@ -1,4 +1,4 @@
-import type { TokenDataPoint, ContextThresholds, EventAnnotation } from "../../../src/shared/types";
+import type { CacheTtlMarker, CacheTtlTurn, TokenDataPoint, ContextThresholds, EventAnnotation } from "../../../src/shared/types";
 import { MODEL_THRESHOLDS, SONNET_1M_THRESHOLDS } from "../../../src/shared/model-thresholds";
 import { contextWindowFor } from "../../../src/shared/cost";
 import type uPlot from "uplot";
@@ -43,6 +43,10 @@ export interface ChartData {
   annotations: ResolvedAnnotation[];
 }
 
+function pctOf(tokens: number, maxTokens: number): number {
+  return maxTokens > 0 ? (tokens / maxTokens) * 100 : 0;
+}
+
 export function transformTimeline(timeline: TokenDataPoint[], maxTokens: number, annotations?: EventAnnotation[]): ChartData {
   const timestamps: number[] = [];
   const effectiveContext: number[] = [];
@@ -57,7 +61,7 @@ export function transformTimeline(timeline: TokenDataPoint[], maxTokens: number,
     effectiveContext.push(p.input_tokens + p.cache_read_tokens + (p.cache_write_tokens ?? 0));
     cacheReadTokens.push(p.cache_read_tokens);
     contextPct.push(p.context_pct);
-    cacheReadPct.push(maxTokens > 0 ? (p.cache_read_tokens / maxTokens) * 100 : 0);
+    cacheReadPct.push(pctOf(p.cache_read_tokens, maxTokens));
     if (p.is_compaction) compactionIndices.push(i);
   }
 
@@ -82,6 +86,80 @@ export function transformTimeline(timeline: TokenDataPoint[], maxTokens: number,
     timestamps, effectiveContext, cacheReadTokens, contextPct, cacheReadPct,
     compactionIndices, points: timeline, annotations: resolvedAnnotations,
   };
+}
+
+// ── Cache TTL simulation ───────────────────────────────────────────
+
+/** Where to draw an affected turn's dot and the pause before it. */
+export interface SimulationMarker {
+  kind: CacheTtlMarker;
+  pauseStart: number;          // epoch seconds
+  time: number;                // epoch seconds; also the end of the pause band
+  pct: number;                 // simulated cache read as % of max
+  gapMs: number;
+}
+
+export interface ChartSimulation {
+  cacheReadTokens: number[];   // per chart point, like ChartData.cacheReadTokens
+  cacheReadPct: number[];
+  markers: SimulationMarker[];
+  turnByIndex: Map<number, CacheTtlTurn>; // chart point index → its affected turn
+}
+
+/** Label and canvas colours of each marker type, shared by the dots, tooltip and legend. */
+export const SIMULATION_MARKERS: Record<CacheTtlMarker, { label: string; fill: string; stroke: string }> = {
+  expired: { label: "5m cache expired", fill: CHART.amberExpired, stroke: CHART.white },
+  kept: { label: "Kept by 1h", fill: CHART.teal, stroke: CHART.white },
+  expired_both: { label: "Expired on both", fill: CHART.white, stroke: CHART.textSecondary },
+};
+
+/**
+ * Applies the turns affected by the other cache TTL to the chart. A point
+ * belongs to a turn when it lies between the turn's first and last transcript
+ * line; every other point keeps its actual cache read.
+ */
+export function simulateCacheRead(
+  chartData: ChartData,
+  turns: CacheTtlTurn[],
+  maxTokens: number,
+): ChartSimulation {
+  const cacheReadTokens = [...chartData.cacheReadTokens];
+  const cacheReadPct = [...chartData.cacheReadPct];
+  const turnByIndex = new Map<number, CacheTtlTurn>();
+
+  const markers = turns.map((turn): SimulationMarker => {
+    const start = Date.parse(turn.started_at) / 1000;
+    const end = Date.parse(turn.ended_at) / 1000;
+    const pct = pctOf(turn.simulated_cache_read, maxTokens);
+    let time: number | null = null;
+
+    chartData.timestamps.forEach((ts, i) => {
+      if (ts < start || ts > end) return;
+      time ??= ts;
+      cacheReadTokens[i] = turn.simulated_cache_read;
+      cacheReadPct[i] = pct;
+      turnByIndex.set(i, turn);
+    });
+
+    return {
+      kind: turn.marker,
+      pauseStart: Date.parse(turn.prev_started_at) / 1000,
+      time: time ?? start, // a thinking-only turn has no chart point
+      pct,
+      gapMs: turn.gap_ms,
+    };
+  });
+
+  return { cacheReadTokens, cacheReadPct, markers, turnByIndex };
+}
+
+/** Length of a pause: "11m", "1h 24m". */
+export function formatPause(ms: number): string {
+  const minutes = Math.round(ms / 60_000);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h === 0) return `${m}m`;
+  return m === 0 ? `${h}h` : `${h}h ${m}m`;
 }
 
 // ── uPlot plugins ──────────────────────────────────────────────────
@@ -304,9 +382,120 @@ export function eventMarkerPlugin(chartData: ChartData): uPlot.Plugin {
   };
 }
 
+/** Draws pause bands behind the lines, and a dot on each affected turn above them */
+export function simulationPlugin(simulation: ChartSimulation): uPlot.Plugin {
+  return {
+    hooks: {
+      drawClear: [
+        (u: uPlot) => {
+          const { min, max } = u.scales.x;
+          if (min == null || max == null) return;
+
+          const ctx = u.ctx;
+          const { top, height } = u.bbox;
+          const dpr = devicePixelRatio;
+
+          ctx.save();
+          ctx.font = `${10 * dpr}px IBM Plex Mono, monospace`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "alphabetic";
+
+          for (const marker of simulation.markers) {
+            const from = Math.max(marker.pauseStart, min);
+            const to = Math.min(marker.time, max);
+            if (to <= from) continue;
+
+            const x = u.valToPos(from, "x", true);
+            const width = u.valToPos(to, "x", true) - x;
+            ctx.fillStyle = CHART.pauseBandFill;
+            ctx.fillRect(x, top, width, height);
+
+            const label = formatPause(marker.gapMs);
+            if (ctx.measureText(label).width + 6 * dpr <= width) {
+              ctx.fillStyle = CHART.textSecondary;
+              ctx.fillText(label, x + width / 2, top + 11 * dpr);
+            }
+          }
+
+          ctx.restore();
+        },
+      ],
+      drawSeries: [
+        // uPlot leaves the actual series' dash set, which would dash every marker outline
+        (u: uPlot) => u.ctx.setLineDash([]),
+      ],
+      draw: [
+        (u: uPlot) => {
+          const { x: xScale, y: yScale } = u.scales;
+          if (xScale.min == null || xScale.max == null || yScale.max == null) return;
+
+          const ctx = u.ctx;
+          const dpr = devicePixelRatio;
+
+          ctx.save();
+          ctx.lineWidth = 1.5 * dpr;
+
+          for (const { kind, time, pct } of simulation.markers) {
+            if (time < xScale.min || time > xScale.max || pct > yScale.max) continue;
+
+            ctx.beginPath();
+            ctx.arc(u.valToPos(time, "x", true), u.valToPos(pct, "y", true), 4.5 * dpr, 0, Math.PI * 2);
+            ctx.fillStyle = SIMULATION_MARKERS[kind].fill;
+            ctx.fill();
+            ctx.strokeStyle = SIMULATION_MARKERS[kind].stroke;
+            ctx.stroke();
+          }
+
+          ctx.restore();
+        },
+      ],
+    },
+  };
+}
+
 // ── Tooltip plugin ─────────────────────────────────────────────────
 
-export function tooltipPlugin(chartData: ChartData, thresholds: ChartThresholds): uPlot.Plugin {
+function formatTokens(n: number): string {
+  if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + "M";
+  if (n >= 1000) return (n / 1000).toFixed(1) + "K";
+  return String(n);
+}
+
+/** Signed $ change. A non-zero amount never reads as "$0.00". */
+function formatCostDelta(delta: number): string {
+  if (delta === 0) return "$0.00";
+  const size = Math.abs(delta);
+  if (size < 0.01) return "&lt;$0.01";
+  return `${delta < 0 ? "\u2212" : "+"}$${size.toFixed(2)}`;
+}
+
+function tooltipRow(color: string, text: string): string {
+  return `<div class="tt-row"><span class="tt-dot" style="background:${color}"></span>${text}</div>`;
+}
+
+/** Tooltip lines for a point of an affected turn: pause length, tokens moved, $ change. */
+export function simulationTooltipHtml(turn: CacheTtlTurn): string {
+  const { label, fill } = SIMULATION_MARKERS[turn.marker];
+  const tokens = formatTokens(turn.tokens_moved);
+
+  let content = `<div class="tt-event-sep"></div>`;
+  content += `<div class="tt-sim-title">${label} \u00b7 ~${formatPause(turn.gap_ms)} idle</div>`;
+  if (turn.marker === "expired") {
+    content += tooltipRow(fill, `${tokens} re-written at 5m rate`);
+  } else if (turn.marker === "kept") {
+    content += tooltipRow(fill, `${tokens} read instead of re-written`);
+  }
+  if (turn.cost_delta !== null) {
+    content += `<div class="tt-sim-cost">${formatCostDelta(turn.cost_delta)} est. on this turn</div>`;
+  }
+  return content;
+}
+
+export function tooltipPlugin(
+  chartData: ChartData,
+  thresholds: ChartThresholds,
+  simulation?: ChartSimulation,
+): uPlot.Plugin {
   let tooltip: HTMLDivElement | null = null;
 
   function show(left: number, top: number, html: string) {
@@ -354,12 +543,6 @@ export function tooltipPlugin(chartData: ChartData, thresholds: ChartThresholds)
           const cx = u.cursor.left!;
           const cy = u.cursor.top!;
 
-          const fmt = (n: number) => {
-            if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + "M";
-            if (n >= 1000) return (n / 1000).toFixed(1) + "K";
-            return String(n);
-          };
-
           // Zone color for %
           let pctColor = CHART.ctxSafe;
           if (pt.context_pct >= thresholds.dangerPct) pctColor = CHART.ctxDanger;
@@ -369,14 +552,21 @@ export function tooltipPlugin(chartData: ChartData, thresholds: ChartThresholds)
 
           let content = `<div class="tt-time">${new Date(pt.timestamp).toLocaleTimeString()}</div>`;
           content += `<div class="tt-pct" style="color:${pctColor}">${pt.context_pct.toFixed(1)}%</div>`;
-          content += `<div class="tt-row"><span class="tt-dot" style="background:${CHART.purple}"></span>${fmt(effectiveCtx)} of ${fmt(thresholds.maxTokens)} tokens</div>`;
-          if (pt.cache_read_tokens > 0) {
-            content += `<div class="tt-row"><span class="tt-dot" style="background:${CHART.teal}"></span>Cache read: ${fmt(pt.cache_read_tokens)}</div>`;
+          content += `<div class="tt-row"><span class="tt-dot" style="background:${CHART.purple}"></span>${formatTokens(effectiveCtx)} of ${formatTokens(thresholds.maxTokens)} tokens</div>`;
+          const cacheRead = simulation ? simulation.cacheReadTokens[idx] : pt.cache_read_tokens;
+          if (cacheRead > 0 || pt.cache_read_tokens > 0) {
+            const actual = cacheRead !== pt.cache_read_tokens
+              ? ` <s class="tt-actual">${formatTokens(pt.cache_read_tokens)}</s>`
+              : "";
+            content += tooltipRow(CHART.teal, `Cache read: ${formatTokens(cacheRead)}${actual}`);
           }
 
           if (pt.is_compaction) {
             content += `<div class="tt-compaction">Compaction</div>`;
           }
+
+          const affectedTurn = simulation?.turnByIndex.get(idx);
+          if (affectedTurn) content += simulationTooltipHtml(affectedTurn);
 
           // Event annotations — show single largest, collapse rest
           const anns = annotationsByIndex.get(idx);
@@ -404,7 +594,7 @@ export function tooltipPlugin(chartData: ChartData, thresholds: ChartThresholds)
             content += `<div class="tt-event">`;
             content += `<div class="tt-event-label" style="color:${typeColors[primary.marker_type] ?? CHART.purple}">${typeLabels[primary.marker_type] ?? primary.tool_name}: ${escapeHtml(label)}</div>`;
             if (primary.token_delta) {
-              content += `<div class="tt-event-tokens">${primary.token_delta > 0 ? '+' : ''}${fmt(Math.abs(primary.token_delta))} tokens</div>`;
+              content += `<div class="tt-event-tokens">${primary.token_delta > 0 ? '+' : ''}${formatTokens(Math.abs(primary.token_delta))} tokens</div>`;
             }
             content += `</div>`;
 
@@ -424,6 +614,15 @@ export function tooltipPlugin(chartData: ChartData, thresholds: ChartThresholds)
           const overWidth = u.over.getBoundingClientRect().width;
           const tooltipLeft = cx + 16 > overWidth - 200 ? cx - 216 : cx + 16;
           show(tooltipLeft, cy - 20, content);
+
+          // Simulation lines make the tooltip bigger, so place it by its real size:
+          // the card clips anything below the chart, where the expired dots are.
+          if (simulation && tooltip) {
+            const { offsetWidth, offsetHeight } = tooltip;
+            const fitsRight = cx + 16 + offsetWidth <= overWidth;
+            tooltip.style.left = (fitsRight ? cx + 16 : Math.max(0, cx - 16 - offsetWidth)) + "px";
+            tooltip.style.top = Math.min(cy - 20, u.over.clientHeight - offsetHeight) + "px";
+          }
         },
       ],
       setSelect: [hide],
@@ -521,11 +720,20 @@ function contextGradientFill(u: uPlot, _seriesIdx: number): string | CanvasGradi
   return grad;
 }
 
+/** Chart data matching the series of buildChartOpts; pass both the same simulation. */
+export function buildChartData(chartData: ChartData, simulation?: ChartSimulation): uPlot.AlignedData {
+  const { timestamps, contextPct, cacheReadPct } = chartData;
+  return simulation
+    ? [timestamps, contextPct, simulation.cacheReadPct, cacheReadPct]
+    : [timestamps, contextPct, cacheReadPct];
+}
+
 export function buildChartOpts(
   chartData: ChartData,
   thresholds: ChartThresholds,
   width: number,
-  height: number
+  height: number,
+  simulation?: ChartSimulation,
 ): uPlot.Options {
   const yScale = computeYScale(chartData.contextPct, thresholds);
 
@@ -539,6 +747,8 @@ export function buildChartOpts(
         width: 0,
         stroke: "transparent",
         fill: (_u: uPlot, seriesIdx: number) => {
+          // No cache-read hover points in a simulation: they would cover the marker dots
+          if (simulation && seriesIdx > 1) return "transparent";
           const fills = ["", CHART.purple, CHART.tealCursorFill];
           return fills[seriesIdx] || CHART.grayMid;
         },
@@ -587,18 +797,26 @@ export function buildChartOpts(
       },
       {
         label: "Cache Read",
-        stroke: CHART.tealSeriesStroke,
-        width: 1,
-        fill: CHART.tealSeriesFill,
+        stroke: simulation ? CHART.teal : CHART.tealSeriesStroke,
+        width: simulation ? 1.5 : 1,
+        fill: simulation ? CHART.tealSimulatedFill : CHART.tealSeriesFill,
         points: { show: false },
       },
+      ...(simulation ? [{
+        label: "Actual cache read",
+        stroke: CHART.actualSeriesStroke,
+        width: 1,
+        dash: [3, 3],
+        points: { show: false },
+      }] : []),
     ],
     plugins: [
       thresholdPlugin(thresholds),
       compactionPlugin(chartData),
       eventMarkerPlugin(chartData),
+      ...(simulation ? [simulationPlugin(simulation)] : []),
       crosshairPlugin(),
-      tooltipPlugin(chartData, thresholds),
+      tooltipPlugin(chartData, thresholds, simulation),
     ],
   };
 }

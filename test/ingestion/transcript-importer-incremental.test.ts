@@ -69,7 +69,8 @@ function readSessionAggregates(connection: FreshModules['connection'], sessionId
     .prepare(
       `SELECT total_input_tokens, total_output_tokens, total_cache_read_tokens,
               total_cache_write_tokens, total_input_tokens_billed, peak_context_pct,
-              compaction_count, tool_call_count, subagent_count, duration_ms, cost_estimate_usd
+              compaction_count, tool_call_count, subagent_count, duration_ms, cost_estimate_usd,
+              assistant_response_count
        FROM sessions WHERE id = ?`,
     )
     .get(sessionId);

@@ -37,6 +37,32 @@ exports[`API contract: empty DB > GET /api/stats (empty) 1`] = `
 }
 `;
 
+exports[`API contract: imported transcript > GET /api/sessions/:id/cache-ttl (available) 1`] = `
+{
+  "actual_cost": "number",
+  "actual_ttl": "string",
+  "agents_cost": "number",
+  "diff": "number",
+  "diff_pct": "number",
+  "mixed": "boolean",
+  "simulated_cost": "number",
+  "status": "string",
+  "turns": [
+    {
+      "cost_delta": "number",
+      "ended_at": "string",
+      "gap_ms": "number",
+      "marker": "string",
+      "prev_started_at": "string",
+      "simulated_cache_read": "number",
+      "started_at": "string",
+      "tokens_moved": "number",
+    },
+  ],
+  "verdict": "string",
+}
+`;
+
 exports[`API contract: populated DB > GET /api/export (headers) 1`] = `
 {
   "content_disposition": "attachment; filename="claude-monitor-<DATE>.sqlite"",
@@ -164,6 +190,7 @@ exports[`API contract: populated DB > GET /api/sessions/:id (sess-bare, minimal)
     "agent_compacted_count": "number",
     "agent_pressure_events": "number",
     "agent_total_tokens": "number",
+    "assistant_response_count": "null",
     "compaction_count": "number",
     "cost_estimate_usd": "null",
     "duration_ms": "null",
@@ -351,6 +378,7 @@ exports[`API contract: populated DB > GET /api/sessions/:id (sess-rich, maximal)
     "agent_compacted_count": "number",
     "agent_pressure_events": "number",
     "agent_total_tokens": "number",
+    "assistant_response_count": "null",
     "compaction_count": "number",
     "cost_estimate_usd": "number",
     "duration_ms": "number",
@@ -440,6 +468,28 @@ exports[`API contract: populated DB > GET /api/sessions/:id (sess-rich, maximal)
     },
   ],
   "transcript_exists": "boolean",
+}
+`;
+
+exports[`API contract: populated DB > GET /api/sessions/:id/cache-ttl (404) 1`] = `
+{
+  "error": "string",
+}
+`;
+
+exports[`API contract: populated DB > GET /api/sessions/:id/cache-ttl (sess-bare, unavailable) 1`] = `
+{
+  "actual_cost": "null",
+  "actual_ttl": "null",
+  "agents_cost": "null",
+  "diff": "null",
+  "diff_pct": "null",
+  "mixed": "boolean",
+  "reason": "string",
+  "simulated_cost": "null",
+  "status": "string",
+  "turns": [],
+  "verdict": "null",
 }
 `;
 

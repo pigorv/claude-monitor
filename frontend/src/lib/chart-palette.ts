@@ -33,6 +33,12 @@ export const CHART = {
   tealSeriesStroke: 'rgba(29, 158, 117, 0.4)', // cache-read line stroke (teal-400 @ 40%)
   tealSeriesFill: 'rgba(29, 158, 117, 0.08)',  // cache-read area fill (teal-400 @ 8%)
   tealCursorFill: 'rgba(29,158,117,0.6)',       // cursor hover fill point (teal-400 @ 60%)
+  // cache TTL simulation
+  amberExpired: '#EF9F27',                       // expired marker (amber-200, mirrors --color-token-cache-write-5m)
+  tealSimulatedFill: 'rgba(29, 158, 117, 0.16)', // simulated cache-read area fill (teal-400 @ 16%)
+  actualSeriesStroke: 'rgba(107, 101, 96, 0.75)', // actual cache-read dashed line (--color-text-secondary @ 75%)
+  pauseBandFill: 'rgba(125, 120, 114, 0.13)',    // pause band (--color-text-tertiary @ 13%)
+  textSecondary: '#6b6560',                      // pause label, hollow marker ring (--color-text-secondary)
   // grid
   gridStroke: 'rgba(232, 228, 223, 0.6)',       // Y-axis grid lines (warm gray)
 } as const;
